@@ -383,3 +383,7 @@ tracked resource files and generated assets in `web/build`, `web/dist`, or
 package manifests, and dependencies are excluded. Build the web app in a
 workflow step before invoking this action. The default `packageMode: all`
 retains the existing ZIP behavior.
+
+### Explicit artifact-only releases
+
+`deploy-enabled: false` is authoritative: it disables Portal upload and deployment even when the caller repository has `ENABLE_CFX_DEPLOY=true`. A caller that wants the repository variable to opt in must explicitly pass `deploy-enabled: ${{ vars.ENABLE_CFX_DEPLOY == 'true' }}`. Keep `deploy: false` when only Portal upload is intended. Runtime packaging supports parenthesized versions, safe dotted resource names, base-game data mounts and compiled audio metadata references.

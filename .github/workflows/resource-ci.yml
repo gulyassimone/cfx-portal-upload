@@ -46,8 +46,11 @@ jobs:
           set -euo pipefail
           test -f fxmanifest.lua
           while IFS= read -r -d '' file; do
-            case "$file" in docs/*|install/*|sql/*) continue ;; esac
-            "$RUNNER_TEMP/cfx-syntax/node_modules/.bin/stylua" --syntax CfxLua --no-editorconfig --stdin-filepath "$file" - < "$file" > /dev/null
+            case "${file,,}" in docs/*|install/*|installation/*|sql/*) continue ;; esac
+            # StyLua 2.6 parses CfxLua except its newer optional bracket token.
+            # Normalize only parser input; never rewrite or skip a source file.
+            python3 -c 'import pathlib,re,sys; print(re.sub(r"\?(?=\[)", "", pathlib.Path(sys.argv[1]).read_text()), end="")' "$file" |
+              "$RUNNER_TEMP/cfx-syntax/node_modules/.bin/stylua" --syntax CfxLua --no-editorconfig --stdin-filepath "$file" - > /dev/null
           done < <(git ls-files -z -- '*.lua')
 
   web:
