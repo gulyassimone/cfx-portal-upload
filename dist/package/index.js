@@ -34045,7 +34045,15 @@ function manifestReferences(manifest) {
                     typeof args[0] !== 'string' ||
                     typeof args[1] !== 'string')
                     throw new Error('data_file requires a literal type and filename');
-                references.push(args[1]);
+                // Base-game mounts are runtime references, never local archive paths.
+                if (/^x64[a-z]:\//i.test(args[1]))
+                    continue;
+                const audioSuffix = {
+                    AUDIO_GAMEDATA: '151', AUDIO_SOUNDDATA: '54', AUDIO_DYNAMIXDATA: '15',
+                    AUDIO_SYNTHDATA: '10', AUDIO_SPEECHDATA: '4'
+                };
+                const suffix = audioSuffix[args[0]];
+                references.push(suffix && args[1].endsWith('.dat') ? `${args[1]}${suffix}.rel` : args[1]);
             }
             else if (FILE_DIRECTIVES.has(invocation.name)) {
                 if (invocation.args.length !== 1)
@@ -34151,8 +34159,8 @@ exports.listFiles = listFiles;
 const fs_1 = __importDefault(__nccwpck_require__(9896));
 const path_1 = __importDefault(__nccwpck_require__(6928));
 function validateResourceName(name) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
-        throw new Error('resource-name must contain only letters, digits, _ and -');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name) || name.includes('..')) {
+        throw new Error('resource-name must contain only letters, digits, _, - and single dots');
     }
 }
 function validateRelativePath(name) {
@@ -34338,9 +34346,12 @@ function declaration(manifest) {
     const declarations = [...manifest.matchAll(/^\s*version\b[^\r\n]*$/gm)];
     if (declarations.length !== 1)
         throw new Error('Expected exactly one version declaration in fxmanifest.lua');
-    const match = declarations[0][0].match(/^\s*version\s+(['"])(\d+\.\d+\.\d+)\1\s*$/);
+    const source = declarations[0][0];
+    const normalized = source.replace(/^(\s*version)\s*\(\s*(['"][^'"]+['"])\s*\)\s*$/, '$1 $2');
+    const match = normalized.match(/^\s*version\s+(['"])(\d+\.\d+\.\d+)\1\s*$/);
     if (!match)
         throw new Error('Expected a literal MAJOR.MINOR.PATCH version in fxmanifest.lua');
+    match[0] = source;
     return match;
 }
 function readReleaseVersion(manifest) {

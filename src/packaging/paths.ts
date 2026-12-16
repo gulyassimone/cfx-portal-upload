@@ -2,8 +2,8 @@ import fs from 'fs'
 import path from 'path'
 
 export function validateResourceName(name: string): void {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
-    throw new Error('resource-name must contain only letters, digits, _ and -')
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name) || name.includes('..')) {
+    throw new Error('resource-name must contain only letters, digits, _, - and single dots')
   }
 }
 

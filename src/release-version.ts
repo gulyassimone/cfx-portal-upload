@@ -5,13 +5,16 @@ function declaration(manifest: string): RegExpMatchArray {
     throw new Error(
       'Expected exactly one version declaration in fxmanifest.lua'
     )
-  const match = declarations[0][0].match(
+  const source = declarations[0][0]
+  const normalized = source.replace(/^(\s*version)\s*\(\s*(['"][^'"]+['"])\s*\)\s*$/, '$1 $2')
+  const match = normalized.match(
     /^\s*version\s+(['"])(\d+\.\d+\.\d+)\1\s*$/
   )
   if (!match)
     throw new Error(
       'Expected a literal MAJOR.MINOR.PATCH version in fxmanifest.lua'
     )
+  match[0] = source
   return match
 }
 

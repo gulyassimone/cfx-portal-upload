@@ -146,3 +146,10 @@ test('adds a run version only when the manifest has no version declaration', () 
     setRunVersion("version '1.0.0'\nversion '2.0.0'", '42', '2')
   ).toThrow()
 })
+
+test('reads parenthesized versions and preserves the other declarations', () => {
+  const manifest = 'fx_version("cerulean")\nversion("2.1.0")\ngame("gta5")\n'
+  expect(readReleaseVersion(manifest)).toBe('2.1.0')
+  expect(setRunVersion(manifest, '42', '1').version).toBe('2.42.1')
+  expect(setRunVersion(manifest, '42', '1').manifest).toContain('game("gta5")')
+})

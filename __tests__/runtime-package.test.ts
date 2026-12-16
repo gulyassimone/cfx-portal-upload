@@ -200,3 +200,22 @@ test('ignores nested development dependencies, including their symlinks', () => 
     'web/build/index.html'
   ])
 })
+
+test('packages virtual audio metadata and leaves base-game mounts external', () => {
+  manifest(`files {'audio/test.dat151.rel', 'stream/shell.ytyp'}
+    data_file 'AUDIO_GAMEDATA' 'audio/test.dat'
+    data_file 'DLC_ITYP_REQUEST' 'x64c:/levels/gta5/interiors/test.ytyp'`)
+  write('audio/test.dat151.rel')
+  write('stream/shell.ytyp')
+  expect(selectRuntimeFiles(root)).toEqual([
+    'audio/test.dat151.rel', 'fxmanifest.lua', 'stream/shell.ytyp'
+  ])
+})
+
+test('accepts a safe dotted resource directory while retaining path traversal guards', async () => {
+  manifest("server_script 'server.lua'")
+  write('server.lua', 'return true')
+  const packaged = await createRuntimePackage(root, 'nv_sit_on_every_chair-1.1')
+  expect(packaged.result.files).toContain('nv_sit_on_every_chair-1.1/server.lua')
+  await expect(createRuntimePackage(root, '../escape')).rejects.toThrow()
+})

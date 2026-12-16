@@ -100,7 +100,14 @@ export function manifestReferences(manifest: string): string[] {
           typeof args[1] !== 'string'
         )
           throw new Error('data_file requires a literal type and filename')
-        references.push(args[1])
+        // Base-game mounts are runtime references, never local archive paths.
+        if (/^x64[a-z]:\//i.test(args[1])) continue
+        const audioSuffix: Record<string, string> = {
+          AUDIO_GAMEDATA: '151', AUDIO_SOUNDDATA: '54', AUDIO_DYNAMIXDATA: '15',
+          AUDIO_SYNTHDATA: '10', AUDIO_SPEECHDATA: '4'
+        }
+        const suffix = audioSuffix[args[0]]
+        references.push(suffix && args[1].endsWith('.dat') ? `${args[1]}${suffix}.rel` : args[1])
       } else if (FILE_DIRECTIVES.has(invocation.name)) {
         if (invocation.args.length !== 1)
           throw new Error(`Unexpected arguments for ${invocation.name}`)

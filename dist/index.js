@@ -32569,19 +32569,6 @@ exports.isDirectorySync = isDirectorySync;
 
 /***/ }),
 
-/***/ 84982:
-/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
-
-"use strict";
-
-
-const binding = __nccwpck_require__(65243);
-
-module.exports = binding.getCPUInfo;
-
-
-/***/ }),
-
 /***/ 34888:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -78177,7 +78164,7 @@ const crypto = __nccwpck_require__(76982);
 
 let cpuInfo;
 try {
-  cpuInfo = __nccwpck_require__(84982)();
+  cpuInfo = __nccwpck_require__(2123)();
 } catch {}
 
 const { bindingAvailable, CIPHER_INFO, MAC_INFO } = __nccwpck_require__(62888);
@@ -78564,7 +78551,7 @@ let AESGCMDecipher;
 let ChaChaPolyDecipher;
 let GenericDecipher;
 try {
-  binding = __nccwpck_require__(68440);
+  binding = __nccwpck_require__(30490);
   ({ AESGCMCipher, ChaChaPolyCipher, GenericCipher,
      AESGCMDecipher, ChaChaPolyDecipher, GenericDecipher } = binding);
 } catch {}
@@ -320837,8 +320824,8 @@ exports.listFiles = listFiles;
 const fs_1 = __importDefault(__nccwpck_require__(79896));
 const path_1 = __importDefault(__nccwpck_require__(16928));
 function validateResourceName(name) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
-        throw new Error('resource-name must contain only letters, digits, _ and -');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name) || name.includes('..')) {
+        throw new Error('resource-name must contain only letters, digits, _, - and single dots');
     }
 }
 function validateRelativePath(name) {
@@ -321882,17 +321869,11 @@ async function createVersions(options, assetName) {
 
 /***/ }),
 
-/***/ 65243:
-/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+/***/ 30490:
+/***/ ((module) => {
 
-module.exports = require(__nccwpck_require__.ab + "build/Release/cpufeatures.node")
+module.exports = eval("require")("./crypto/build/Release/sshcrypto.node");
 
-/***/ }),
-
-/***/ 68440:
-/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
-
-module.exports = require(__nccwpck_require__.ab + "lib/protocol/crypto/build/Release/sshcrypto.node")
 
 /***/ }),
 
@@ -321900,6 +321881,14 @@ module.exports = require(__nccwpck_require__.ab + "lib/protocol/crypto/build/Rel
 /***/ ((module) => {
 
 module.exports = eval("require")("bufferutil");
+
+
+/***/ }),
+
+/***/ 2123:
+/***/ ((module) => {
+
+module.exports = eval("require")("cpu-features");
 
 
 /***/ }),

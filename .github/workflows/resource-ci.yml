@@ -35,19 +35,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install Lua 5.4
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - name: Check manifest and Lua syntax
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned CfxLua parser
+        run: npm install --prefix "$RUNNER_TEMP/cfx-syntax" --no-save @johnnymorganz/stylua-bin@2.6.0
+      - name: Parse resource Lua without rewriting source
         shell: bash
         run: |
           set -euo pipefail
           test -f fxmanifest.lua
           while IFS= read -r -d '' file; do
-            if LC_ALL=C grep -q '`' "$file"; then
-              echo "Skipping FiveM backtick syntax: $file"
-            else
-              luac5.4 -p "$file"
-            fi
+            case "$file" in docs/*|install/*|sql/*) continue ;; esac
+            "$RUNNER_TEMP/cfx-syntax/node_modules/.bin/stylua" --syntax CfxLua --no-editorconfig --stdin-filepath "$file" - < "$file" > /dev/null
           done < <(git ls-files -z -- '*.lua')
 
   web:
