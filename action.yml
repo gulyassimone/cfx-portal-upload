@@ -14,8 +14,8 @@ inputs:
     required: false
   chunkSize:
     description:
-      'Upload chunk size in bytes (default: 2MB, recommended: 5-20MB for large
-      files)'
+      'File read buffer size in bytes (default: 2MB). Portal determines upload
+      part boundaries.'
     required: false
     default: 2097152
   maxRetries:

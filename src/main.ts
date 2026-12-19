@@ -2,10 +2,9 @@ import { getDeployPaths } from './deploy-config'
 import { logPortalRequest } from './portal-log'
 import * as core from '@actions/core'
 import puppeteer, { Browser, Page } from 'puppeteer'
-import FormData from 'form-data'
 import axios from 'axios'
 
-import { createReadStream, statSync } from 'fs'
+import { statSync } from 'fs'
 import { basename } from 'path'
 import {
   ReUploadResponse,
@@ -18,6 +17,7 @@ import {
 } from './types'
 import { deployAsset, rollbackToServer } from './deploy'
 import { parseUploadedVersion } from './upload-version'
+import { uploadVersionFile } from './portal-upload'
 import { pruneOldestVersion } from './prune-version'
 import { sendDiscordNotification } from './discord'
 import {
@@ -640,27 +640,25 @@ async function startReupload(
 ): Promise<UploadedVersion> {
   const stats = statSync(zipPath)
   const totalSize = stats.size
+  if (!totalSize || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
+    throw new Error('Asset ZIP must be nonempty and chunkSize positive')
   const originalFileName = basename(zipPath)
-  const chunkCount = Math.ceil(totalSize / chunkSize)
 
   core.info('Starting upload ...')
 
   core.debug(`Total size: ${totalSize}`)
   core.debug(`Original file name: ${originalFileName}`)
   core.debug(`Chunk size: ${chunkSize}`)
-  core.debug(`Chunk count: ${chunkCount}`)
 
   const reUploadReponse = await logPortalRequest(
-    `POST /assets/${assetId}/re-upload (version=${version}, bytes=${totalSize}, chunks=${chunkCount})`,
+    `POST /assets/${assetId}/re-upload (version=${version}, bytes=${totalSize})`,
     async () =>
       axios.post<ReUploadResponse>(
         getUrl('REUPLOAD', assetId),
         {
-          chunk_count: chunkCount,
-          chunk_size: chunkSize,
           name: originalFileName,
           original_file_name: originalFileName,
-          total_size: totalSize,
+          release_candidate: false,
           version
         },
         {
@@ -672,7 +670,7 @@ async function startReupload(
     [cookies]
   )
 
-  if (reUploadReponse.data.errors !== null) {
+  if (reUploadReponse.data.errors != null) {
     core.debug(JSON.stringify(reUploadReponse.data.errors))
     throw new Error(
       'Failed to re-upload file. See debug logs for more information.'
@@ -702,10 +700,10 @@ async function uploadZip(
   version: string,
   pruneOldest: boolean
 ): Promise<UploadedVersion> {
+  const size = statSync(zipPath).size
+  if (!size || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
+    throw new Error('Asset ZIP must be nonempty and chunkSize positive')
   if (pruneOldest) {
-    const size = statSync(zipPath).size
-    if (!size || chunkSize <= 0)
-      throw new Error('Asset ZIP must be nonempty and chunkSize positive')
     core.startGroup('CFX / Pre-upload version cleanup')
     try {
       await pruneOldestVersion(assetId, cookies, version)
@@ -721,45 +719,11 @@ async function uploadZip(
     version
   )
 
-  const versionPath = `assets/${uploaded.assetId}/versions/${uploaded.versionId}`
-  let chunkIndex = 0
-
-  const stats = statSync(zipPath)
-  const totalSize = stats.size
-  const chunkCount = Math.ceil(totalSize / chunkSize)
-
-  const stream = createReadStream(zipPath, { highWaterMark: chunkSize })
-
-  for await (const chunk of stream) {
-    const form = new FormData()
-    form.append('chunk_id', chunkIndex)
-    form.append('chunk', chunk, {
-      filename: 'blob',
-      contentType: 'application/octet-stream'
-    })
-
-    await logPortalRequest(
-      `POST /${versionPath}/upload-chunk (chunk=${chunkIndex + 1}/${chunkCount}, chunk_id=${chunkIndex}, bytes=${(chunk as Buffer).length})`,
-      async () =>
-        axios.post(`${Urls.API}${versionPath}/upload-chunk`, form, {
-          headers: {
-            ...form.getHeaders(),
-            Cookie: cookies
-          }
-        }),
-      [cookies]
-    )
-
-    core.info(`Uploaded chunk ${chunkIndex + 1}/${chunkCount}`)
-
-    chunkIndex++
-  }
-
-  await completeUpload(uploaded, cookies)
+  await uploadVersionFile(zipPath, uploaded, cookies, chunkSize)
   return uploaded
 }
 
-/** Follow the Portal's create flow, which uses version-scoped chunk endpoints. */
+/** Create an asset, then upload its first version using Portal multipart storage. */
 async function createAsset(
   zipPath: string,
   assetName: string,
@@ -768,13 +732,10 @@ async function createAsset(
   cookies: string
 ): Promise<UploadedVersion> {
   const totalSize = statSync(zipPath).size
-  if (!totalSize || chunkSize <= 0)
+  if (!totalSize || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
     throw new Error('Asset ZIP must be nonempty and chunkSize positive')
   const payload = {
     name: assetName,
-    chunk_count: Math.ceil(totalSize / chunkSize),
-    chunk_size: chunkSize,
-    total_size: totalSize,
     original_file_name: basename(zipPath),
     release_candidate: false,
     version
@@ -797,68 +758,9 @@ async function createAsset(
   core.info(
     `[CFX] Asset initialized: asset_id=${assetId}, version_id=${versionId}; file chunks still need uploading`
   )
-  const url = `${Urls.API}assets/${assetId}/versions/${versionId}`
-  let index = 0
-  for await (const chunk of createReadStream(zipPath, {
-    highWaterMark: chunkSize
-  })) {
-    const form = new FormData()
-    form.append('chunk_id', String(index))
-    form.append('chunk', chunk, {
-      filename: 'blob',
-      contentType: 'application/octet-stream'
-    })
-    await logPortalRequest(
-      `POST /assets/${assetId}/versions/${versionId}/upload-chunk (chunk_id=${index}, bytes=${(chunk as Buffer).length})`,
-      async () =>
-        axios.post(`${url}/upload-chunk`, form, {
-          headers: { ...form.getHeaders(), Cookie: cookies }
-        }),
-      [cookies]
-    )
-    index++
-  }
-  await logPortalRequest(
-    `POST /assets/${assetId}/versions/${versionId}/complete-upload`,
-    async () =>
-      axios.post(
-        `${url}/complete-upload`,
-        {},
-        { headers: { Cookie: cookies } }
-      ),
-    [cookies]
-  )
+  await uploadVersionFile(zipPath, { assetId, versionId }, cookies, chunkSize)
   core.info(
     `Created asset "${assetName}" (ID: ${assetId}, version: ${versionId})`
   )
   return { assetId, versionId }
-}
-
-/**
- * Completes the upload for the exact version returned by re-upload.
- * @param uploaded
- * @param cookies
- * @returns {Promise<void>} Resolves when the upload is complete.
- */
-async function completeUpload(
-  uploaded: UploadedVersion,
-  cookies: string
-): Promise<void> {
-  const versionPath = `assets/${uploaded.assetId}/versions/${uploaded.versionId}`
-  await logPortalRequest(
-    `POST /${versionPath}/complete-upload`,
-    async () =>
-      axios.post(
-        `${Urls.API}${versionPath}/complete-upload`,
-        {},
-        {
-          headers: {
-            Cookie: cookies
-          }
-        }
-      ),
-    [cookies]
-  )
-
-  core.info('Upload completed.')
 }

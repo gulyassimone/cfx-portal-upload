@@ -2,6 +2,13 @@
 
 GitHub Action for automatically uploading FiveM resources to the CFX Portal.
 
+Uploads follow the Portal multipart flow: initialize the asset/version, request
+`POST /assets/{assetId}/versions/{versionId}/upload` with `{ "size": fileSize }`,
+PUT each server-defined byte range to its signed storage URL, then send the
+returned ETags as `uploaded_parts` to `POST /assets/{assetId}/versions/{versionId}/upload/finalize`.
+The `chunkSize` input controls the file read buffer; Portal determines part sizes.
+Storage requests do not receive the Portal authentication cookie.
+
 <br>
 
 ## Table of Contents

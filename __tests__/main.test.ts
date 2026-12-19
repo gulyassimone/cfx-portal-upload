@@ -24,6 +24,26 @@ jest.mock('../src/utils', () => ({
 let post: jest.SpiedFunction<typeof axios.post>
 let directory: string
 let inputs: Record<string, string>
+const uploadPlan = {
+  parts: [
+    {
+      part_number: 1,
+      byte_range_start: 0,
+      byte_range_end: 5,
+      url: 'https://storage.invalid/part1'
+    },
+    {
+      part_number: 2,
+      byte_range_start: 5,
+      byte_range_end: 11,
+      url: 'https://storage.invalid/part2'
+    }
+  ]
+}
+const uploadedParts = [
+  { part_number: 1, etag: '"part1"' },
+  { part_number: 2, etag: '"part2"' }
+]
 const page = {
   goto: jest.fn(),
   evaluate: jest.fn(),
@@ -64,12 +84,20 @@ beforeEach(() => {
   page.evaluate.mockResolvedValue({ url: 'https://forum.cfx.re/login' })
   ;(resolveAssetId as jest.Mock).mockResolvedValue('7')
   ;(findAssetId as jest.Mock).mockResolvedValue(undefined)
+  jest.mocked(axios.put).mockImplementation(async (url: string, stream) => {
+    for await (const chunk of stream as fs.ReadStream) void chunk
+    return {
+      headers: { etag: url.endsWith('part1') ? '"part1"' : '"part2"' }
+    } as any
+  })
   post = jest.spyOn(axios, 'post').mockImplementation(
     async (url: string) =>
       await Promise.resolve({
         data: url.endsWith('/re-upload')
           ? { asset_id: 7, version_id: 102, errors: null }
-          : {}
+          : url.endsWith('/upload')
+            ? uploadPlan
+            : {}
       })
   )
 })
@@ -81,7 +109,11 @@ test('creates a missing asset with the Portal version-scoped upload flow', async
   post.mockImplementation(
     async (url: string) =>
       ({
-        data: url.endsWith('/me/assets') ? { asset_id: 19, version_id: 42 } : {}
+        data: url.endsWith('/me/assets')
+          ? { asset_id: 19, version_id: 42 }
+          : url.endsWith('/upload')
+            ? uploadPlan
+            : {}
       }) as any
   )
   await run()
@@ -92,8 +124,8 @@ test('creates a missing asset with the Portal version-scoped upload flow', async
     expect.any(Object)
   )
   expect(post).toHaveBeenCalledWith(
-    'https://portal-api.cfx.re/v1/assets/19/versions/42/complete-upload',
-    {},
+    'https://portal-api.cfx.re/v1/assets/19/versions/42/upload/finalize',
+    { uploaded_parts: uploadedParts },
     expect.any(Object)
   )
 })
@@ -126,8 +158,8 @@ test('single ZIP upload passes its returned version identity into deployment', a
   )
   expect(core.setFailed).not.toHaveBeenCalled()
   expect(post).toHaveBeenCalledWith(
-    'https://portal-api.cfx.re/v1/assets/7/versions/102/complete-upload',
-    {},
+    'https://portal-api.cfx.re/v1/assets/7/versions/102/upload/finalize',
+    { uploaded_parts: uploadedParts },
     expect.any(Object)
   )
   expect(deployAsset).toHaveBeenCalledWith(
@@ -153,7 +185,7 @@ test('missing version ID prevents chunk upload and deployment', async () => {
 })
 
 test.each(['true', 'false'])(
-  're-upload with createIfMissing=%s sends every chunk and completion to the returned version',
+  're-upload with createIfMissing=%s uses the returned version and server part plan',
   async createIfMissing => {
     inputs.createIfMissing = createIfMissing
     inputs.assetVersion = '1.9.1'
@@ -163,14 +195,13 @@ test.each(['true', 'false'])(
     expect(core.setFailed).not.toHaveBeenCalled()
     expect(post.mock.calls.map(call => call[0])).toEqual([
       'https://portal-api.cfx.re/v1/assets/7/re-upload',
-      'https://portal-api.cfx.re/v1/assets/7/versions/102/upload-chunk',
-      'https://portal-api.cfx.re/v1/assets/7/versions/102/upload-chunk',
-      'https://portal-api.cfx.re/v1/assets/7/versions/102/upload-chunk',
-      'https://portal-api.cfx.re/v1/assets/7/versions/102/complete-upload'
+      'https://portal-api.cfx.re/v1/assets/7/versions/102/upload',
+      'https://portal-api.cfx.re/v1/assets/7/versions/102/upload/finalize'
     ])
     expect(post.mock.calls[0][1]).toEqual(
       expect.objectContaining({ version: '1.9.1' })
     )
+    expect(axios.put).toHaveBeenCalledTimes(2)
   }
 )
 

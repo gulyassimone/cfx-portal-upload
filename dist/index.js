@@ -32569,6 +32569,19 @@ exports.isDirectorySync = isDirectorySync;
 
 /***/ }),
 
+/***/ 84982:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const binding = __nccwpck_require__(65243);
+
+module.exports = binding.getCPUInfo;
+
+
+/***/ }),
+
 /***/ 34888:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -78164,7 +78177,7 @@ const crypto = __nccwpck_require__(76982);
 
 let cpuInfo;
 try {
-  cpuInfo = __nccwpck_require__(2123)();
+  cpuInfo = __nccwpck_require__(84982)();
 } catch {}
 
 const { bindingAvailable, CIPHER_INFO, MAC_INFO } = __nccwpck_require__(62888);
@@ -78551,7 +78564,7 @@ let AESGCMDecipher;
 let ChaChaPolyDecipher;
 let GenericDecipher;
 try {
-  binding = __nccwpck_require__(30490);
+  binding = __nccwpck_require__(68440);
   ({ AESGCMCipher, ChaChaPolyCipher, GenericCipher,
      AESGCMDecipher, ChaChaPolyDecipher, GenericDecipher } = binding);
 } catch {}
@@ -320169,13 +320182,13 @@ const deploy_config_1 = __nccwpck_require__(29531);
 const portal_log_1 = __nccwpck_require__(23878);
 const core = __importStar(__nccwpck_require__(37484));
 const puppeteer_1 = __importDefault(__nccwpck_require__(57699));
-const form_data_1 = __importDefault(__nccwpck_require__(96454));
 const axios_1 = __importDefault(__nccwpck_require__(87269));
 const fs_1 = __nccwpck_require__(79896);
 const path_1 = __nccwpck_require__(16928);
 const types_1 = __nccwpck_require__(38522);
 const deploy_1 = __nccwpck_require__(29880);
 const upload_version_1 = __nccwpck_require__(99675);
+const portal_upload_1 = __nccwpck_require__(88219);
 const prune_version_1 = __nccwpck_require__(98010);
 const discord_1 = __nccwpck_require__(67791);
 const utils_1 = __nccwpck_require__(71798);
@@ -320628,26 +320641,24 @@ async function getZipPath(assetName, zipPath, makeZip, packageMode) {
 async function startReupload(zipPath, assetId, chunkSize, cookies, version) {
     const stats = (0, fs_1.statSync)(zipPath);
     const totalSize = stats.size;
+    if (!totalSize || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
+        throw new Error('Asset ZIP must be nonempty and chunkSize positive');
     const originalFileName = (0, path_1.basename)(zipPath);
-    const chunkCount = Math.ceil(totalSize / chunkSize);
     core.info('Starting upload ...');
     core.debug(`Total size: ${totalSize}`);
     core.debug(`Original file name: ${originalFileName}`);
     core.debug(`Chunk size: ${chunkSize}`);
-    core.debug(`Chunk count: ${chunkCount}`);
-    const reUploadReponse = await (0, portal_log_1.logPortalRequest)(`POST /assets/${assetId}/re-upload (version=${version}, bytes=${totalSize}, chunks=${chunkCount})`, async () => axios_1.default.post((0, utils_1.getUrl)('REUPLOAD', assetId), {
-        chunk_count: chunkCount,
-        chunk_size: chunkSize,
+    const reUploadReponse = await (0, portal_log_1.logPortalRequest)(`POST /assets/${assetId}/re-upload (version=${version}, bytes=${totalSize})`, async () => axios_1.default.post((0, utils_1.getUrl)('REUPLOAD', assetId), {
         name: originalFileName,
         original_file_name: originalFileName,
-        total_size: totalSize,
+        release_candidate: false,
         version
     }, {
         headers: {
             Cookie: cookies
         }
     }), [cookies]);
-    if (reUploadReponse.data.errors !== null) {
+    if (reUploadReponse.data.errors != null) {
         core.debug(JSON.stringify(reUploadReponse.data.errors));
         throw new Error('Failed to re-upload file. See debug logs for more information.');
     }
@@ -320665,10 +320676,10 @@ async function startReupload(zipPath, assetId, chunkSize, cookies, version) {
  * @throws If the upload fails at any stage.
  */
 async function uploadZip(zipPath, assetId, chunkSize, cookies, version, pruneOldest) {
+    const size = (0, fs_1.statSync)(zipPath).size;
+    if (!size || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
+        throw new Error('Asset ZIP must be nonempty and chunkSize positive');
     if (pruneOldest) {
-        const size = (0, fs_1.statSync)(zipPath).size;
-        if (!size || chunkSize <= 0)
-            throw new Error('Asset ZIP must be nonempty and chunkSize positive');
         core.startGroup('CFX / Pre-upload version cleanup');
         try {
             await (0, prune_version_1.pruneOldestVersion)(assetId, cookies, version);
@@ -320678,41 +320689,16 @@ async function uploadZip(zipPath, assetId, chunkSize, cookies, version, pruneOld
         }
     }
     const uploaded = await startReupload(zipPath, assetId, chunkSize, cookies, version);
-    const versionPath = `assets/${uploaded.assetId}/versions/${uploaded.versionId}`;
-    let chunkIndex = 0;
-    const stats = (0, fs_1.statSync)(zipPath);
-    const totalSize = stats.size;
-    const chunkCount = Math.ceil(totalSize / chunkSize);
-    const stream = (0, fs_1.createReadStream)(zipPath, { highWaterMark: chunkSize });
-    for await (const chunk of stream) {
-        const form = new form_data_1.default();
-        form.append('chunk_id', chunkIndex);
-        form.append('chunk', chunk, {
-            filename: 'blob',
-            contentType: 'application/octet-stream'
-        });
-        await (0, portal_log_1.logPortalRequest)(`POST /${versionPath}/upload-chunk (chunk=${chunkIndex + 1}/${chunkCount}, chunk_id=${chunkIndex}, bytes=${chunk.length})`, async () => axios_1.default.post(`${types_1.Urls.API}${versionPath}/upload-chunk`, form, {
-            headers: {
-                ...form.getHeaders(),
-                Cookie: cookies
-            }
-        }), [cookies]);
-        core.info(`Uploaded chunk ${chunkIndex + 1}/${chunkCount}`);
-        chunkIndex++;
-    }
-    await completeUpload(uploaded, cookies);
+    await (0, portal_upload_1.uploadVersionFile)(zipPath, uploaded, cookies, chunkSize);
     return uploaded;
 }
-/** Follow the Portal's create flow, which uses version-scoped chunk endpoints. */
+/** Create an asset, then upload its first version using Portal multipart storage. */
 async function createAsset(zipPath, assetName, version, chunkSize, cookies) {
     const totalSize = (0, fs_1.statSync)(zipPath).size;
-    if (!totalSize || chunkSize <= 0)
+    if (!totalSize || !Number.isSafeInteger(chunkSize) || chunkSize <= 0)
         throw new Error('Asset ZIP must be nonempty and chunkSize positive');
     const payload = {
         name: assetName,
-        chunk_count: Math.ceil(totalSize / chunkSize),
-        chunk_size: chunkSize,
-        total_size: totalSize,
         original_file_name: (0, path_1.basename)(zipPath),
         release_candidate: false,
         version
@@ -320726,40 +320712,9 @@ async function createAsset(zipPath, assetName, version, chunkSize, cookies) {
         throw new Error('Portal did not return an asset ID and version ID for the new asset');
     }
     core.info(`[CFX] Asset initialized: asset_id=${assetId}, version_id=${versionId}; file chunks still need uploading`);
-    const url = `${types_1.Urls.API}assets/${assetId}/versions/${versionId}`;
-    let index = 0;
-    for await (const chunk of (0, fs_1.createReadStream)(zipPath, {
-        highWaterMark: chunkSize
-    })) {
-        const form = new form_data_1.default();
-        form.append('chunk_id', String(index));
-        form.append('chunk', chunk, {
-            filename: 'blob',
-            contentType: 'application/octet-stream'
-        });
-        await (0, portal_log_1.logPortalRequest)(`POST /assets/${assetId}/versions/${versionId}/upload-chunk (chunk_id=${index}, bytes=${chunk.length})`, async () => axios_1.default.post(`${url}/upload-chunk`, form, {
-            headers: { ...form.getHeaders(), Cookie: cookies }
-        }), [cookies]);
-        index++;
-    }
-    await (0, portal_log_1.logPortalRequest)(`POST /assets/${assetId}/versions/${versionId}/complete-upload`, async () => axios_1.default.post(`${url}/complete-upload`, {}, { headers: { Cookie: cookies } }), [cookies]);
+    await (0, portal_upload_1.uploadVersionFile)(zipPath, { assetId, versionId }, cookies, chunkSize);
     core.info(`Created asset "${assetName}" (ID: ${assetId}, version: ${versionId})`);
     return { assetId, versionId };
-}
-/**
- * Completes the upload for the exact version returned by re-upload.
- * @param uploaded
- * @param cookies
- * @returns {Promise<void>} Resolves when the upload is complete.
- */
-async function completeUpload(uploaded, cookies) {
-    const versionPath = `assets/${uploaded.assetId}/versions/${uploaded.versionId}`;
-    await (0, portal_log_1.logPortalRequest)(`POST /${versionPath}/complete-upload`, async () => axios_1.default.post(`${types_1.Urls.API}${versionPath}/complete-upload`, {}, {
-        headers: {
-            Cookie: cookies
-        }
-    }), [cookies]);
-    core.info('Upload completed.');
 }
 
 
@@ -320991,6 +320946,131 @@ function safePreview(value, secrets) {
         // eslint-disable-next-line no-control-regex
         .replace(/[\x00-\x1f\x7f]/g, ' ');
     return text.length > 3000 ? `${text.slice(0, 3000)}… (truncated)` : text;
+}
+
+
+/***/ }),
+
+/***/ 88219:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.uploadVersionFile = uploadVersionFile;
+const axios_1 = __importDefault(__nccwpck_require__(87269));
+const fs_1 = __nccwpck_require__(79896);
+const promises_1 = __nccwpck_require__(49786);
+const core = __importStar(__nccwpck_require__(37484));
+const portal_log_1 = __nccwpck_require__(23878);
+const types_1 = __nccwpck_require__(38522);
+/** Portal ranges use an exclusive end, like the browser File.slice API. */
+async function uploadVersionFile(zipPath, uploaded, cookies, readBufferSize) {
+    const size = (0, fs_1.statSync)(zipPath).size;
+    if (!size || !Number.isSafeInteger(readBufferSize) || readBufferSize <= 0)
+        throw new Error('Asset ZIP must be nonempty and chunkSize positive');
+    const versionPath = `assets/${uploaded.assetId}/versions/${uploaded.versionId}`;
+    const response = await (0, portal_log_1.logPortalRequest)(`POST /${versionPath}/upload (bytes=${size})`, async () => axios_1.default.post(`${types_1.Urls.API}${versionPath}/upload`, { size }, { headers: { Cookie: cookies } }), [cookies]);
+    const parts = response.data?.parts;
+    if (!Array.isArray(parts) || !parts.length)
+        throw new Error('Portal did not return upload parts');
+    let offset = 0;
+    const numbers = new Set();
+    for (const part of parts) {
+        if (!part ||
+            !Number.isSafeInteger(part.part_number) ||
+            part.part_number <= 0 ||
+            numbers.has(part.part_number) ||
+            !Number.isSafeInteger(part.byte_range_start) ||
+            !Number.isSafeInteger(part.byte_range_end) ||
+            part.byte_range_start !== offset ||
+            part.byte_range_end <= offset ||
+            part.byte_range_end > size ||
+            typeof part.url !== 'string')
+            throw new Error('Portal returned invalid upload parts');
+        let url;
+        try {
+            url = new URL(part.url);
+        }
+        catch {
+            throw new Error('Portal returned an invalid upload URL');
+        }
+        if (url.protocol !== 'https:' || url.username || url.password)
+            throw new Error('Portal returned an invalid upload URL');
+        numbers.add(part.part_number);
+        offset = part.byte_range_end;
+    }
+    if (offset !== size)
+        throw new Error('Portal upload parts do not cover the complete ZIP');
+    const uploadedParts = [];
+    for (const part of parts) {
+        const stream = (0, fs_1.createReadStream)(zipPath, {
+            start: part.byte_range_start,
+            end: part.byte_range_end - 1,
+            highWaterMark: readBufferSize
+        });
+        try {
+            const result = await (0, portal_log_1.logPortalRequest)(`PUT upload part ${part.part_number} (bytes=${part.byte_range_end - part.byte_range_start})`, async () => axios_1.default.put(part.url, stream, {
+                headers: {
+                    'Content-Type': 'application/octet-stream',
+                    'Content-Length': part.byte_range_end - part.byte_range_start
+                },
+                maxBodyLength: Infinity,
+                maxRedirects: 0
+            }), [cookies, part.url]);
+            const etag = result.headers?.etag;
+            if (typeof etag !== 'string' || !etag.trim())
+                throw new Error('Storage did not return an ETag');
+            uploadedParts.push({ part_number: part.part_number, etag });
+        }
+        catch {
+            // Axios errors can include the signed storage URL. Keep it out of callers' logs.
+            throw new Error(`Failed to upload Portal part ${part.part_number}`);
+        }
+        finally {
+            stream.destroy();
+            await (0, promises_1.finished)(stream).catch(() => { });
+        }
+        core.info(`Uploaded part ${uploadedParts.length}/${parts.length}`);
+    }
+    await (0, portal_log_1.logPortalRequest)(`POST /${versionPath}/upload/finalize`, async () => axios_1.default.post(`${types_1.Urls.API}${versionPath}/upload/finalize`, { uploaded_parts: uploadedParts }, { headers: { Cookie: cookies } }), [cookies]);
+    core.info('Upload completed.');
 }
 
 
@@ -321253,8 +321333,6 @@ var Urls;
     Urls["API"] = "https://portal-api.cfx.re/v1/";
     Urls["SSO"] = "auth/discourse?return=";
     Urls["REUPLOAD"] = "assets/{id}/re-upload";
-    Urls["UPLOAD_CHUNK"] = "assets/{id}/upload-chunk";
-    Urls["COMPLETE_UPLOAD"] = "assets/{id}/complete-upload";
 })(Urls || (exports.Urls = Urls = {}));
 
 
@@ -321869,11 +321947,17 @@ async function createVersions(options, assetName) {
 
 /***/ }),
 
-/***/ 30490:
-/***/ ((module) => {
+/***/ 65243:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
 
-module.exports = eval("require")("./crypto/build/Release/sshcrypto.node");
+module.exports = require(__nccwpck_require__.ab + "build/Release/cpufeatures.node")
 
+/***/ }),
+
+/***/ 68440:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+module.exports = require(__nccwpck_require__.ab + "lib/protocol/crypto/build/Release/sshcrypto.node")
 
 /***/ }),
 
@@ -321881,14 +321965,6 @@ module.exports = eval("require")("./crypto/build/Release/sshcrypto.node");
 /***/ ((module) => {
 
 module.exports = eval("require")("bufferutil");
-
-
-/***/ }),
-
-/***/ 2123:
-/***/ ((module) => {
-
-module.exports = eval("require")("cpu-features");
 
 
 /***/ }),
