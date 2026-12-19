@@ -34049,11 +34049,16 @@ function manifestReferences(manifest) {
                 if (/^x64[a-z]:\//i.test(args[1]))
                     continue;
                 const audioSuffix = {
-                    AUDIO_GAMEDATA: '151', AUDIO_SOUNDDATA: '54', AUDIO_DYNAMIXDATA: '15',
-                    AUDIO_SYNTHDATA: '10', AUDIO_SPEECHDATA: '4'
+                    AUDIO_GAMEDATA: '151',
+                    AUDIO_SOUNDDATA: '54',
+                    AUDIO_DYNAMIXDATA: '15',
+                    AUDIO_SYNTHDATA: '10',
+                    AUDIO_SPEECHDATA: '4'
                 };
                 const suffix = audioSuffix[args[0]];
-                references.push(suffix && args[1].endsWith('.dat') ? `${args[1]}${suffix}.rel` : args[1]);
+                references.push(suffix && args[1].endsWith('.dat')
+                    ? `${args[1]}${suffix}.rel`
+                    : args[1]);
             }
             else if (FILE_DIRECTIVES.has(invocation.name)) {
                 if (invocation.args.length !== 1)
