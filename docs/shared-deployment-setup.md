@@ -66,8 +66,9 @@ csak csomagartifactot készít, CFX-művelet nélkül.
 - `CFX_ASSET_NAME`: létező CFX asset pontos neve. Az uploader ebből oldja fel az
   asset ID-t; új assetet a közös release nem hoz létre automatikusan.
 - `CFX_RELEASE_BRANCH`: a feltöltésre engedélyezett ág, például `main`.
-- `CFX_BUILD_RUNNERS`: opcionális JSON címketömb, alapérték `["ubuntu-latest"]`.
-  A resource saját CI-jének runnerbeállítását a saját CI-je kezeli.
+- `CFX_BUILD_RUNNERS`: opcionális JSON címketömb, alapérték
+  `["self-hosted","Linux","X64","cfx-ci"]`. A resource saját CI-jének
+  runnerbeállítását a saját CI-je kezeli.
 - `CFX_DEPLOY_RUNNERS`: JSON címketömb, javasolt
   `["self-hosted","Linux","X64","cfx-private"]`. A címke önmagában nem ad
   hozzáférést egy másik repóhoz regisztrált runnerhez.
@@ -196,3 +197,14 @@ későbbi, más resource-hoz tartozó publikálásokat megőrzi; elavult rollbac
 elutasít. A rollback is csak következő rendes újraindításkor töltődik be. A
 szerver overlay-archívumok megőrzési szabályát az üzemeltető határozza meg; a
 telepítő nem indít automatikus törlést.
+
+## Self-hosted resource CI
+
+A resource CI/build alap�rtelmezett c�mk�i: self-hosted, Linux, X64, cfx-ci. A
+runner Dockerfile/Compose/bel�p�szkript forr�sa a fivem-infra rep�
+runners/resource-ci k�nyvt�r�ban van, vendor �s helyi �llapot n�lk�l. A saj�t
+resource CI jobjai a CFX_CI_RUNNERS v�ltoz�t haszn�lj�k; a k�z�s package/CFX
+jobok a CFX_BUILD_RUNNERS v�ltoz�t, illetve a runners inputot. Mindkett� JSON
+c�mket�mb. A szerverdeploy k�l�n inputtal konfigur�lhat�. Az infra �s a felt�lt�
+rep� saj�t CI-j�re ez a resource-runner alap�rt�k nem vonatkozik. M�sik rep�hoz
+k�l�n runnerregisztr�ci� sz�ks�ges.

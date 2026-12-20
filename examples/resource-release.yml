@@ -23,7 +23,9 @@ jobs:
       resource-name: ${{ vars.CFX_RESOURCE_NAME }}
       asset-name: ${{ vars.CFX_ASSET_NAME }}
       deploy-branch: ${{ vars.CFX_RELEASE_BRANCH }}
-      runners: ${{ vars.CFX_BUILD_RUNNERS || '["ubuntu-latest"]' }}
+      runners:
+        ${{ vars.CFX_BUILD_RUNNERS || '["self-hosted","Linux","X64","cfx-ci"]'
+        }}
       deploy-runners:
         ${{ vars.CFX_DEPLOY_RUNNERS ||
         '["self-hosted","Linux","X64","cfx-private"]' }}

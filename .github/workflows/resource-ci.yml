@@ -11,9 +11,10 @@ on:
         description: JSON array of GitHub runner labels
         required: false
         type: string
-        default: '["ubuntu-latest"]'
+        default: '["self-hosted","Linux","X64","cfx-ci"]'
       web-build-path:
-        description: Build output to upload; empty for resources without a web build
+        description:
+          Build output to upload; empty for resources without a web build
         required: false
         type: string
         default: ''
@@ -39,7 +40,9 @@ jobs:
         with:
           node-version: '22'
       - name: Install pinned CfxLua parser
-        run: npm install --prefix "$RUNNER_TEMP/cfx-syntax" --no-save @johnnymorganz/stylua-bin@2.6.0
+        run:
+          npm install --prefix "$RUNNER_TEMP/cfx-syntax" --no-save
+          @johnnymorganz/stylua-bin@2.6.0
       - name: Parse resource Lua without rewriting source
         shell: bash
         run: |

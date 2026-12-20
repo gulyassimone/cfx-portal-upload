@@ -94,7 +94,7 @@ runtime selection remain the custom packager's responsibility.
 | ---------------------- | --------------------------------------------------------------------------------------------------- |
 | `resource-name`        | Required archive root and deploy resource name, e.g. `sa_garage`                                    |
 | `asset-name`           | CFX display name; defaults to `resource-name`                                                       |
-| `runners`              | JSON runner-label array; default `["ubuntu-latest"]`                                                |
+| `runners`              | JSON runner-label array; default `["self-hosted","Linux","X64","cfx-ci"]`                           |
 | `node-version`         | Node version for project commands; default `22`                                                     |
 | `node-version-file`    | Optional caller version file; overrides `node-version`                                              |
 | `manifest-path`        | Workspace-relative source manifest; default `fxmanifest.lua`; its parent is the runtime source root |

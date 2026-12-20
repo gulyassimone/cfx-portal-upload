@@ -31,7 +31,7 @@ jobs:
     with:
       resource-name: sa_garage
       asset-name: ${{ inputs.assetName || vars.CFX_ASSET_NAME || 'sa_garage' }}
-      runners: '["ubuntu-latest"]'
+      runners: '["self-hosted","Linux","X64","cfx-ci"]'
       deploy-runners: '["self-hosted", "Linux", "X64", "cfx-private"]'
       snapshot-deploy: true
       node-version-file: .nvmrc
