@@ -4,7 +4,8 @@ Ez az első, snapshot-inventory alapján végzett ellenőrzés történeti
 jegyzőkönyve. A felhasználó később pontosította, hogy a cél `game-01`, amely egy
 másik, írható könyvtárfát használó szerver. Az alábbi admintelepítési akadály
 arra a korábbi célra vonatkozik; game-01-en nem szükséges ez a csomag. Lásd a
-friss [célgép- és deploy-mód leírást](shared-deployment-setup.md).
+friss [célgép- és deploy-mód leírást](shared-deployment-setup.md) és a
+[sikeres game-01 telepítés jegyzőkönyvét](verification-game01-2026-12-20.md).
 
 A közös megoldás és az egyetlen kijelölt pilot commitolva és pusholva van. Az
 éles snapshot-publikálás még **nincs igazolva**: a valódi szerveren az
