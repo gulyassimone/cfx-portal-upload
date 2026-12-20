@@ -2,18 +2,19 @@
 
 ## A megfelelő célgép és deploy-mód
 
-A `game-01` nem az előző snapshot-inventory szervere. Az infra inventoryban
-`game-01` szerepel; a meglévő SSH-kapcsolat neve `magyar-rp-test-linux`. Itt az
-írható resource-fa a `/srv/fivem/magyar-server-linux/data/server-data/resources`
-könyvtárban van. Ehhez **nem kell admintelepítő**: `CFX_SNAPSHOT_DEPLOY=false`,
-a cél resource szülője `CFX_DEPLOY_PATH`, a resources fán kívüli staging/backup
-pedig `CFX_DEPLOY_STATE_PATH`. A pilot ezt a módot használja.
+A célgép és a deploy-mód hiteles forrása a fivem-infra repó
+deploy/game-01/inventory.json fájlja. A friss infraállapot szerint az éles
+game-01 a magyar-rp, snapshot-alapú gép; resource-gyökere
+/data/fivem-resources/current, módja CFX_SNAPSHOT_DEPLOY=true. A
+magyar-rp-test-linux külön tesztgép, nem ez az éles cél. Az ottani korábbi
+direct-pilot jegyzőkönyve történeti adat, nem a production konfiguráció forrása.
 
 A közös workflow két ellenőrzött backendet támogat. Snapshotos szerveren
-`snapshot-deploy: true` marad, és az alábbi admintelepítés szükséges. Normál,
-írható könyvtárfán explicit `snapshot-deploy: false` kell. A direct backend
-elutasítja a célútvonal bármely symlink-ősét, így snapshotos `current` útvonal
-védelme nem kerülhető meg vele.
+`snapshot-deploy: true` marad, és az infra által előkészített publisher kell. Az
+alábbi admintelepítés csak első előkészítéshez szükséges. Normál, írható
+könyvtárfán explicit `snapshot-deploy: false` kell. A direct backend elutasítja
+a célútvonal bármely symlink-ősét, így snapshotos `current` útvonal védelme nem
+kerülhető meg vele.
 
 A direct job ugyanazt a rögzített SSH-fingerprintet és belső runnert használja.
 Nem ad sudo-parancsot: a meglévő deploy-fiók írható mappáiban, közös fájlzár
@@ -23,7 +24,7 @@ hiányozhat a célmappa; hibánál visszaállít, folyamatmegszakítás után a 
 preflight feldolgozza a journalt. Korábbi managed deploy utáni helyi
 módosításnál vagy piszkos kezdeti Git-checkoutnál megáll.
 
-A game-01 backupjának UID 20001 olvasási jogát ACL-lel megőrzi.
+A direct backend a konfigurált backup UID olvasási jogát ACL-lel megőrzi.
 `CFX_BACKUP_READER_UID=20001`, `CFX_BACKUP_READER_IMAGE` pedig a már használt
 backup-image azonosítója. A tényleges image ezen UID-val, hálózat és írási
 hostmount nélkül minden új fájl olvashatóságát ellenőrzi még aktiválás előtt. A

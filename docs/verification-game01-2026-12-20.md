@@ -1,4 +1,10 @@
-# Game-01: sikeres CFX pilot deploy
+# Történeti pilot a magyar-rp-test-linux gépen
+
+Névazonosítási korrekció: az itt rögzített futások a magyar-rp-test-linux gépen
+történtek. Ez nem az éles game-01 telepítésének igazolása. A jelenlegi
+production cél és snapshot-konfiguráció forrása a fivem-infra repó
+deploy/game-01/inventory.json fájlja. Az alábbi eredmények az akkori tesztgépi
+műveletek jegyzőkönyveként értendők.
 
 A tényleges cél az infra inventory game-01 gépe. Ez nem a korábbi
 snapshot-inventory szervere: normál, írható resource-fát használ. A meglévő
