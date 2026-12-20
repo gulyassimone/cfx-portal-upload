@@ -67,6 +67,18 @@ on:
       deploy:
         type: boolean
         default: true
+      snapshot-deploy:
+        description:
+          Export the processed CFX archive and publish through the restricted
+          snapshot service
+        type: boolean
+        default: false
+      snapshot-runners:
+        description:
+          Private-network runner labels used only for preflight and snapshot
+          publication
+        type: string
+        default: '["self-hosted", "linux", "x64", "cfx-private"]'
       ssh-port:
         type: string
         default: '22'
@@ -81,6 +93,8 @@ on:
       SERVER_USER:
         required: false
       SSH_KEY:
+        required: false
+      SSH_HOST_FINGERPRINT:
         required: false
       DEPLOY_PATH:
         required: false
@@ -216,14 +230,38 @@ jobs:
             rm -rf -- "$PACKAGE_DIRECTORY"
           fi
 
-  cfx:
-    name: CFX upload and deploy
+  snapshot-preflight:
+    name: Verify snapshot publisher
     needs: package
     if:
-      inputs['deploy-enabled'] &&
+      inputs['snapshot-deploy'] && inputs.deploy && inputs['deploy-enabled'] &&
       github.ref_name == inputs['deploy-branch']
+    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    timeout-minutes: 5
+    steps:
+      - uses: $/snapshot
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          port: ${{ inputs.ssh-port }}
+          ssh-key: ${{ secrets.SSH_KEY }}
+          host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          resource: ${{ inputs.resource-name }}
+          operation: preflight
+
+  cfx:
+    name: CFX upload and deploy
+    needs: [package, snapshot-preflight]
+    if:
+      always() && needs.package.result == 'success' &&
+      (needs.snapshot-preflight.result == 'success' ||
+      needs.snapshot-preflight.result == 'skipped') && inputs['deploy-enabled']
+      && github.ref_name == inputs['deploy-branch']
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 30
+    outputs:
+      processed-sha256: ${{ steps.upload.outputs.processedZipSha256 }}
+      uploaded-version: ${{ steps.upload.outputs.uploadedVersionId }}
     steps:
       - name: Validate Portal authentication
         shell: bash
@@ -242,8 +280,16 @@ jobs:
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          SNAPSHOT_DEPLOY: ${{ inputs.snapshot-deploy }}
+          SSH_HOST_FINGERPRINT: ${{ secrets.SSH_HOST_FINGERPRINT }}
         run: |
-          for name in SERVER_HOST SERVER_USER SSH_KEY DEPLOY_PATH; do
+          names='SERVER_HOST SERVER_USER SSH_KEY'
+          if [ "$SNAPSHOT_DEPLOY" = true ]; then
+            names="$names SSH_HOST_FINGERPRINT"
+          else
+            names="$names DEPLOY_PATH"
+          fi
+          for name in $names; do
             if [ -z "${!name}" ]; then
               echo "Missing required deploy secret: $name" >&2
               exit 1
@@ -266,6 +312,7 @@ jobs:
           expected-sha256: ${{ needs.package.outputs.sha256 }}
           web-build-path: ${{ inputs.web-build-path }}
       - name: Upload and deploy verified ZIP
+        id: upload
         uses: $/
         with:
           cookie: ${{ secrets.FORUM_COOKIE }}
@@ -276,7 +323,8 @@ jobs:
           zipPath:
             ./cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/${{
             inputs.resource-name }}-release.zip
-          deploy: ${{ inputs.deploy }}
+          deploy: ${{ inputs.deploy && !inputs.snapshot-deploy }}
+          exportProcessed: ${{ inputs.snapshot-deploy }}
           ssh_host: ${{ secrets.SERVER_HOST }}
           ssh_user: ${{ secrets.SERVER_USER }}
           ssh_key: ${{ secrets.SSH_KEY }}
@@ -284,3 +332,42 @@ jobs:
           deploy_resource_name: ${{ inputs.resource-name }}
           deploy_backup_path: ${{ inputs.backup-path }}
           deploy_path: ${{ secrets.DEPLOY_PATH }}
+      - name: Stage exact processed archive
+        if: inputs.snapshot-deploy
+        shell: bash
+        env:
+          PROCESSED_ZIP: ${{ steps.upload.outputs.processedZipPath }}
+        run: |
+          test -f "$PROCESSED_ZIP"
+          mkdir -p "$RUNNER_TEMP/cfx-processed"
+          cp -- "$PROCESSED_ZIP" "$RUNNER_TEMP/cfx-processed/resource.zip"
+      - uses: actions/upload-artifact@v4
+        if: inputs.snapshot-deploy
+        with:
+          name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cfx-processed/resource.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  snapshot-publish:
+    name: Publish versioned resource snapshot
+    needs: cfx
+    if: inputs['snapshot-deploy'] && inputs.deploy
+    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cfx-processed
+      - uses: $/snapshot
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          port: ${{ inputs.ssh-port }}
+          ssh-key: ${{ secrets.SSH_KEY }}
+          host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          resource: ${{ inputs.resource-name }}
+          operation: publish
+          zip-path: cfx-processed/resource.zip
+          sha256: ${{ needs.cfx.outputs.processed-sha256 }}
