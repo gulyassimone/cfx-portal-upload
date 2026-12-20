@@ -6,10 +6,9 @@ production cél és snapshot-konfiguráció forrása a fivem-infra repó
 deploy/game-01/inventory.json fájlja. Az alábbi eredmények az akkori tesztgépi
 műveletek jegyzőkönyveként értendők.
 
-A tényleges cél az infra inventory game-01 gépe. Ez nem a korábbi
-snapshot-inventory szervere: normál, írható resource-fát használ. A meglévő
-SSH-fiók fivem csoporttagsága elegendő; nincs szükség sudo-ra vagy
-admintelepítőre.
+Az akkori pilot célja a magyar-rp-test-linux gép normál, írható resource-fája
+volt. A meglévő SSH-fiók fivem csoporttagsága elegendőnek bizonyult az akkori
+tesztgépi fájlcseréhez.
 
 - [Eredeti teljes CI, csomagolás, multipart upload és processed ZIP](https://github.com/gulyassimone/fivem-sa_garage/actions/runs/50646120572).
 - [Game-01-re konfigurált új teljes CI és csomagolás](https://github.com/gulyassimone/fivem-sa_garage/actions/runs/50654072690):
