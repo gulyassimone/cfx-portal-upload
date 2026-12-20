@@ -1,0 +1,14 @@
+{
+  "owner": "your-github-account",
+  "server": {
+    "host": "10.0.0.10",
+    "user": "deploy",
+    "port": 22,
+    "resourceRoot": "/srv/fivem/resources"
+  },
+  "groups": {
+    "[infra]": ["example-resource"],
+    "[modules]/[systems]": ["another-resource"]
+  },
+  "repositoriesWithoutConfirmedGroup": []
+}

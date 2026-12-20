@@ -1,0 +1,51 @@
+name: CFX snapshot publication
+description: Publish a processed CFX archive into a versioned resource snapshot
+inputs:
+  host:
+    required: true
+    description: Private SSH host
+  user:
+    required: true
+    description: Restricted upload account
+  port:
+    default: '22'
+    description: SSH port
+  ssh-key:
+    required: true
+    description: SSH private key
+  host-fingerprint:
+    required: true
+    description: Verified SHA256 ED25519 host fingerprint
+  resource:
+    required: true
+    description: Resource name allowed by server configuration
+  operation:
+    default: preflight
+    description: preflight, publish or rollback
+  zip-path:
+    description: CFX-processed archive
+  sha256:
+    description: Expected processed archive checksum
+  rollback-id:
+    description: Active resource deployment to restore
+outputs:
+  deployment:
+    description: Snapshot publication identifier
+    value: ${{ steps.publish.outputs.deployment }}
+runs:
+  using: composite
+  steps:
+    - id: publish
+      shell: bash
+      env:
+        DEPLOY_HOST: ${{ inputs.host }}
+        DEPLOY_USER: ${{ inputs.user }}
+        DEPLOY_PORT: ${{ inputs.port }}
+        DEPLOY_SSH_KEY: ${{ inputs.ssh-key }}
+        DEPLOY_HOST_FINGERPRINT: ${{ inputs.host-fingerprint }}
+        DEPLOY_RESOURCE: ${{ inputs.resource }}
+        DEPLOY_OPERATION: ${{ inputs.operation }}
+        DEPLOY_ZIP: ${{ inputs.zip-path }}
+        DEPLOY_ZIP_SHA256: ${{ inputs.sha256 }}
+        DEPLOY_ROLLBACK_ID: ${{ inputs.rollback-id }}
+      run: python3 "$GITHUB_ACTION_PATH/../script/deploy-snapshot.py"

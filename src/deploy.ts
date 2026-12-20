@@ -163,7 +163,7 @@ export async function downloadAsset(
   }
 
   // Use safe filename without spaces
-  const safeFileName = assetName.toLowerCase().replace(/\s+/g, '_')
+  const safeFileName = assetName.toLowerCase().replace(/[^a-z0-9._-]/g, '_')
   const zipPath = path.join(process.cwd(), `${safeFileName}.zip`)
   fs.writeFileSync(zipPath, response.data)
 
@@ -228,6 +228,7 @@ export async function deployToServer(
           core.info(`Creating backup ${backupId} before extraction...`)
 
           const commands = [
+            `test "$(readlink -m -- ${remotePathQuote(deployPath)})" = "$(realpath -m -s -- ${remotePathQuote(deployPath)})" || { echo 'Direct deployment through a symlink is blocked; use snapshot publication' >&2; exit 1; }`,
             `mkdir -p ${remotePathQuote(snapshotPath)}`,
             `if [ -d ${remotePathQuote(resourcePath)} ]; then cp -a ${remotePathQuote(resourcePath)}/. ${remotePathQuote(snapshotPath)}/; fi`,
             `rm -rf -- ${remotePathQuote(resourcePath)}`,

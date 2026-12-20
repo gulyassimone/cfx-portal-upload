@@ -120,3 +120,15 @@ test('installs when the resource directory does not yet exist', async () => {
   expect(await runDeployment()).toBe(0)
   expect(fs.readdirSync(resource)).toEqual(['current.txt'])
 })
+
+test('refuses direct deployment through a snapshot symlink without modifying the release', async () => {
+  const release = path.join(root, 'release')
+  fs.mkdirSync(path.join(release, 'my-resource'), { recursive: true })
+  fs.writeFileSync(path.join(release, 'my-resource', 'keep.txt'), 'immutable')
+  fs.symlinkSync(release, path.join(root, 'current'), 'dir')
+  resource = path.join(root, 'current', 'my-resource')
+  expect(await runDeployment()).toBe(1)
+  expect(
+    fs.readFileSync(path.join(release, 'my-resource', 'keep.txt'), 'utf8')
+  ).toBe('immutable')
+})

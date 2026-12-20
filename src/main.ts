@@ -4,7 +4,8 @@ import * as core from '@actions/core'
 import puppeteer, { Browser, Page } from 'puppeteer'
 import axios from 'axios'
 
-import { statSync } from 'fs'
+import { readFileSync, statSync } from 'fs'
+import { createHash } from 'crypto'
 import { basename } from 'path'
 import {
   ReUploadResponse,
@@ -15,7 +16,7 @@ import {
   DeployConfig,
   UploadedVersion
 } from './types'
-import { deployAsset, rollbackToServer } from './deploy'
+import { deployAsset, downloadAsset, rollbackToServer } from './deploy'
 import { parseUploadedVersion } from './upload-version'
 import { uploadVersionFile } from './portal-upload'
 import { pruneOldestVersion } from './prune-version'
@@ -423,6 +424,26 @@ export async function run(): Promise<void> {
       // Deploy after successful upload
       const assetToDeployName =
         escrowedConfig?.asset_name || openSourceConfig?.asset_name || assetName
+
+      if (core.getInput('exportProcessed').toLowerCase() === 'true') {
+        if (!uploadedForDeployment || !assetToDeployName) {
+          throw new Error(
+            'Missing uploaded version identity for processed export'
+          )
+        }
+        const processedPath = await downloadAsset(
+          cookies,
+          assetToDeployName,
+          uploadedForDeployment
+        )
+        core.setOutput('processedZipPath', processedPath)
+        core.setOutput(
+          'processedZipSha256',
+          createHash('sha256').update(readFileSync(processedPath)).digest('hex')
+        )
+        core.setOutput('uploadedAssetId', uploadedForDeployment.assetId)
+        core.setOutput('uploadedVersionId', uploadedForDeployment.versionId)
+      }
 
       let deployed = false
       if (deployConfig.enabled) {

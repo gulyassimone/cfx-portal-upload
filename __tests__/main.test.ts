@@ -6,12 +6,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { run } from '../src/main'
-import { deployAsset } from '../src/deploy'
+import { deployAsset, downloadAsset } from '../src/deploy'
 import { preparePuppeteer, resolveAssetId, findAssetId } from '../src/utils'
 
 jest.mock('axios')
 jest.mock('../src/deploy', () => ({
   deployAsset: jest.fn(),
+  downloadAsset: jest.fn(),
   rollbackToServer: jest.fn()
 }))
 jest.mock('../src/utils', () => ({
@@ -181,6 +182,30 @@ test('missing version ID prevents chunk upload and deployment', async () => {
     expect.stringContaining('version_id')
   )
   expect(post).toHaveBeenCalledTimes(1)
+  expect(deployAsset).not.toHaveBeenCalled()
+})
+
+test('exports the exact processed version without SSH and records its checksum', async () => {
+  inputs.createIfMissing = 'false'
+  inputs.deploy = 'false'
+  inputs.exportProcessed = 'true'
+  delete inputs.deploy_path
+  const processed = path.join(directory, 'processed.zip')
+  fs.writeFileSync(processed, 'processed archive')
+  jest.mocked(downloadAsset).mockResolvedValue(processed)
+  const output = jest.spyOn(core, 'setOutput').mockImplementation(() => {})
+  await run()
+  expect(core.setFailed).not.toHaveBeenCalled()
+  expect(downloadAsset).toHaveBeenCalledWith('', 'sa_garage', {
+    assetId: 7,
+    versionId: 102
+  })
+  expect(output).toHaveBeenCalledWith('processedZipPath', processed)
+  expect(output).toHaveBeenCalledWith(
+    'processedZipSha256',
+    expect.stringMatching(/^[a-f0-9]{64}$/)
+  )
+  expect(output).toHaveBeenCalledWith('uploadedVersionId', 102)
   expect(deployAsset).not.toHaveBeenCalled()
 })
 

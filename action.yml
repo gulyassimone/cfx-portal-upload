@@ -9,6 +9,12 @@ branding:
   color: 'gray-dark'
 
 inputs:
+  exportProcessed:
+    description:
+      'Download the exact CFX-processed upload and expose its path and SHA-256
+      without requiring SSH'
+    required: false
+    default: 'false'
   cookie:
     description: 'Your Forum Account Cookie (_t cookie from forum.cfx.re)'
     required: false
@@ -119,6 +125,14 @@ inputs:
     required: false
 
 outputs:
+  processedZipPath:
+    description: 'Path to the ZIP processed by CFX for this exact upload'
+  processedZipSha256:
+    description: 'SHA-256 of the CFX-processed ZIP'
+  uploadedAssetId:
+    description: 'CFX asset identity returned for the upload'
+  uploadedVersionId:
+    description: 'CFX version identity returned for the upload'
   zipPath:
     description: 'Path to the ZIP created by packageOnly'
 

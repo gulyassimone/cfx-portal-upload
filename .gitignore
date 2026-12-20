@@ -101,4 +101,10 @@ __tests__/runner/*
 .idea
 *.code-workspace
 
+# Local deployment inventory and read-only audit reports
+config/deployment.local.json
+.local/
+__pycache__/
+*.py[cod]
+
 FORUM_COOKIE

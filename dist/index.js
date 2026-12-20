@@ -319817,7 +319817,7 @@ async function downloadAsset(cookie, assetName, uploaded) {
         throw new Error('Downloaded file is not a valid ZIP archive');
     }
     // Use safe filename without spaces
-    const safeFileName = assetName.toLowerCase().replace(/\s+/g, '_');
+    const safeFileName = assetName.toLowerCase().replace(/[^a-z0-9._-]/g, '_');
     const zipPath = path_1.default.join(process.cwd(), `${safeFileName}.zip`);
     fs_1.default.writeFileSync(zipPath, response.data);
     const fileSizeKB = Math.round(response.data.length / 1024);
@@ -319860,6 +319860,7 @@ async function deployToServer(sshConfig, deployPath, zipPath, resourceName, back
                     core.info(`Extracting to ${deployPath}...`);
                     core.info(`Creating backup ${backupId} before extraction...`);
                     const commands = [
+                        `test "$(readlink -m -- ${remotePathQuote(deployPath)})" = "$(realpath -m -s -- ${remotePathQuote(deployPath)})" || { echo 'Direct deployment through a symlink is blocked; use snapshot publication' >&2; exit 1; }`,
                         `mkdir -p ${remotePathQuote(snapshotPath)}`,
                         `if [ -d ${remotePathQuote(resourcePath)} ]; then cp -a ${remotePathQuote(resourcePath)}/. ${remotePathQuote(snapshotPath)}/; fi`,
                         `rm -rf -- ${remotePathQuote(resourcePath)}`,
@@ -320184,6 +320185,7 @@ const core = __importStar(__nccwpck_require__(37484));
 const puppeteer_1 = __importDefault(__nccwpck_require__(57699));
 const axios_1 = __importDefault(__nccwpck_require__(87269));
 const fs_1 = __nccwpck_require__(79896);
+const crypto_1 = __nccwpck_require__(76982);
 const path_1 = __nccwpck_require__(16928);
 const types_1 = __nccwpck_require__(38522);
 const deploy_1 = __nccwpck_require__(29880);
@@ -320476,6 +320478,16 @@ async function run() {
             }
             // Deploy after successful upload
             const assetToDeployName = escrowedConfig?.asset_name || openSourceConfig?.asset_name || assetName;
+            if (core.getInput('exportProcessed').toLowerCase() === 'true') {
+                if (!uploadedForDeployment || !assetToDeployName) {
+                    throw new Error('Missing uploaded version identity for processed export');
+                }
+                const processedPath = await (0, deploy_1.downloadAsset)(cookies, assetToDeployName, uploadedForDeployment);
+                core.setOutput('processedZipPath', processedPath);
+                core.setOutput('processedZipSha256', (0, crypto_1.createHash)('sha256').update((0, fs_1.readFileSync)(processedPath)).digest('hex'));
+                core.setOutput('uploadedAssetId', uploadedForDeployment.assetId);
+                core.setOutput('uploadedVersionId', uploadedForDeployment.versionId);
+            }
             let deployed = false;
             if (deployConfig.enabled) {
                 if (assetToDeployName) {
