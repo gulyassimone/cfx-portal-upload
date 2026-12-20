@@ -64,13 +64,29 @@ def main():
             subprocess.run(["docker", "rm", "--force", container_name], capture_output=True)
             process.communicate(timeout=30)
             raise SystemExit("Runner timed out; container and registration removed") from None
-        # Forward known lifecycle messages only; never dump diagnostic logs.
+        # Emit fixed lifecycle summaries, never raw runner/worker diagnostics.
+        seen = set()
+        outcome = None
         for line in output.splitlines():
-            text = line.decode(errors="replace").strip()
-            if any(marker in text for marker in ["Listening for Jobs", "Running job:", "Job ", "Connected to GitHub"]):
-                print(text.encode("ascii", errors="replace").decode(), flush=True)
+            message = line.decode(errors="replace").strip()
+            summary = None
+            finished = re.search(r"Job .+ completed with result: (Succeeded|Failed|Canceled)$", message)
+            if finished:
+                outcome = finished[1]
+                summary = "Job completed: " + outcome
+            elif "Running job:" in message:
+                summary = "Job started"
+            elif "Listening for Jobs" in message:
+                summary = "Listening for Jobs"
+            elif "Connected to GitHub" in message:
+                summary = "Connected to GitHub"
+            if summary and summary not in seen:
+                print(summary, flush=True)
+                seen.add(summary)
         if process.returncode:
             raise SystemExit("Ephemeral runner exited with an error")
+        if outcome != "Succeeded":
+            raise SystemExit("Private workflow job did not succeed; inspect its GitHub result")
     finally:
         subprocess.run(["docker", "rm", "--force", container_name], capture_output=True)
         subprocess.run(["gh", "api", "--method", "DELETE", f"repos/{repo}/actions/runners/{registered['runner']['id']}"], capture_output=True)

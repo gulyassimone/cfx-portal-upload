@@ -73,8 +73,10 @@ módosítsa vagy másolja. A személyes fiók más repóihoz repónkénti JIT ru
 használható az `E:\github-runner` Docker-gépén:
 
 ```powershell
-python runner/start-private-runner.py --repo OWNER/REPO --config PRIVATE_INVENTORY.json
-python runner/start-private-runner.py --repo OWNER/REPO --config PRIVATE_INVENTORY.json --jobs 2 --run
+python runner/start-private-runner.py --repo OWNER/REPO `
+  --config PRIVATE_INVENTORY.json
+python runner/start-private-runner.py --repo OWNER/REPO `
+  --config PRIVATE_INVENTORY.json --jobs 2 --run
 ```
 
 A parancsot a közös repó checkoutjából futtassa. Első parancs: csak előnézet. Az
@@ -112,7 +114,9 @@ változatlan bájtokkal. Az inventoryban legyen ellenőrzött resource-csoport.
 Egyetlen explicit pilothoz készítse elő a telepítőcsomagot:
 
 ```powershell
-python server/prepare-install.py --repo OWNER/PILOT --config PRIVATE_INVENTORY.json --existing-sync OBSERVED_SYNC_FILE --output .local/server-install
+python server/prepare-install.py --repo OWNER/PILOT `
+  --config PRIVATE_INVENTORY.json --existing-sync OBSERVED_SYNC_FILE `
+  --output .local/server-install
 ```
 
 A csomag a meglévő közzétevőhöz csak az overlay alkalmazását kapcsolja hozzá, a
