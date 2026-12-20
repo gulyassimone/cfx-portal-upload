@@ -27,16 +27,18 @@ jobs:
   release:
     name: Package, upload and deploy
     needs: checks
-    uses: gulyassimone/cfx-portal-upload/.github/workflows/resource-release.yml@latest
+    uses: gulyassimone/cfx-portal-upload/.github/workflows/resource-release.yml@PINNED_SHA
     with:
       resource-name: sa_garage
       asset-name: ${{ inputs.assetName || vars.CFX_ASSET_NAME || 'sa_garage' }}
-      runners: '["self-hosted", "linux", "x64"]'
+      runners: '["ubuntu-latest"]'
+      deploy-runners: '["self-hosted", "Linux", "X64", "cfx-private"]'
+      snapshot-deploy: true
       node-version-file: .nvmrc
       web-artifact-name: sa-garage-web-${{ github.sha }}
       web-build-path: web/build
       package-mode: runtime
-      prune-oldest-version: true
+      prune-oldest-version: false
       deploy-branch: master
       backup-path: '~/.cfx-portal-upload/backups'
     secrets:
@@ -44,4 +46,4 @@ jobs:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SSH_KEY: ${{ secrets.SSH_KEY }}
-      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      SSH_HOST_FINGERPRINT: ${{ secrets.SSH_HOST_FINGERPRINT }}

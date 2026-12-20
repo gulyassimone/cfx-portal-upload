@@ -1,6 +1,12 @@
 # Shared resource release
 
-Copy [`examples/garage-release.yml`](../examples/garage-release.yml) to the
+For runner registration, Secrets, Variables and server installation, follow
+[`shared-deployment-setup.md`](shared-deployment-setup.md). Shared deployment
+now requires the restricted snapshot publisher; direct SSH extraction is no
+longer used. The deployment instructions below predate that change; the new
+setup guide takes precedence for deployment configuration.
+
+Copy [`examples/resource-release.yml`](../examples/resource-release.yml) to the
 resource repository as `.github/workflows/release.yml`. Keep its existing
 `ci.yml` unchanged. Publish this workflow and both Action bundles before
 switching the caller to that revision.

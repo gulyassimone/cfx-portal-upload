@@ -72,13 +72,17 @@ on:
           Export the processed CFX archive and publish through the restricted
           snapshot service
         type: boolean
-        default: false
+        default: true
+      deploy-runners:
+        description: JSON labels for private-network deployment jobs only
+        type: string
+        default: '["self-hosted", "Linux", "X64", "cfx-private"]'
       snapshot-runners:
         description:
           Private-network runner labels used only for preflight and snapshot
           publication
         type: string
-        default: '["self-hosted", "linux", "x64", "cfx-private"]'
+        default: ''
       ssh-port:
         type: string
         default: '22'
@@ -133,7 +137,14 @@ jobs:
           PACKAGE_ZIP: ${{ inputs.package-zip }}
           WEB_ARTIFACT: ${{ inputs.web-artifact-name }}
           WEB_PATH: ${{ inputs.web-build-path }}
+          DEPLOY: ${{ inputs.deploy }}
+          DEPLOY_ENABLED: ${{ inputs.deploy-enabled }}
+          SNAPSHOT_DEPLOY: ${{ inputs.snapshot-deploy }}
         run: |
+          if [ "$DEPLOY_ENABLED" = true ] && [ "$DEPLOY" = true ] && [ "$SNAPSHOT_DEPLOY" != true ]; then
+            echo 'Shared deployment requires snapshot-deploy: true and the restricted server publisher.' >&2
+            exit 1
+          fi
           if [ "$PACKAGE_MODE" = auto ]; then
             if [ -n "$PACKAGE_COMMAND" ]; then PACKAGE_MODE=custom; else PACKAGE_MODE=runtime; fi
           fi
@@ -236,7 +247,7 @@ jobs:
     if:
       inputs['snapshot-deploy'] && inputs.deploy && inputs['deploy-enabled'] &&
       github.ref_name == inputs['deploy-branch']
-    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
     timeout-minutes: 5
     steps:
       - uses: $/snapshot
@@ -253,9 +264,9 @@ jobs:
     name: CFX upload and deploy
     needs: [package, snapshot-preflight]
     if:
-      always() && needs.package.result == 'success' &&
-      (needs.snapshot-preflight.result == 'success' ||
-      needs.snapshot-preflight.result == 'skipped') && inputs['deploy-enabled']
+      always() && needs.package.result == 'success' && ((!inputs.deploy &&
+      needs.snapshot-preflight.result == 'skipped') ||
+      needs.snapshot-preflight.result == 'success') && inputs['deploy-enabled']
       && github.ref_name == inputs['deploy-branch']
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 30
@@ -272,29 +283,6 @@ jobs:
             echo 'Missing required upload secret: FORUM_COOKIE' >&2
             exit 1
           fi
-      - name: Validate deployment configuration
-        if: inputs.deploy
-        shell: bash
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SSH_KEY: ${{ secrets.SSH_KEY }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          SNAPSHOT_DEPLOY: ${{ inputs.snapshot-deploy }}
-          SSH_HOST_FINGERPRINT: ${{ secrets.SSH_HOST_FINGERPRINT }}
-        run: |
-          names='SERVER_HOST SERVER_USER SSH_KEY'
-          if [ "$SNAPSHOT_DEPLOY" = true ]; then
-            names="$names SSH_HOST_FINGERPRINT"
-          else
-            names="$names DEPLOY_PATH"
-          fi
-          for name in $names; do
-            if [ -z "${!name}" ]; then
-              echo "Missing required deploy secret: $name" >&2
-              exit 1
-            fi
-          done
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.package.outputs.artifact-name }}
@@ -311,49 +299,62 @@ jobs:
           expected-version: ${{ needs.package.outputs.version }}
           expected-sha256: ${{ needs.package.outputs.sha256 }}
           web-build-path: ${{ inputs.web-build-path }}
-      - name: Upload and deploy verified ZIP
+      - name: Upload and download exact processed ZIP
         id: upload
         uses: $/
         with:
           cookie: ${{ secrets.FORUM_COOKIE }}
           assetName: ${{ inputs.asset-name || inputs.resource-name }}
+          createIfMissing: 'false'
           assetVersion: ${{ steps.inspect.outputs.version }}
           pruneOldestVersion: ${{ inputs.prune-oldest-version }}
           makeZip: 'false'
           zipPath:
             ./cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/${{
             inputs.resource-name }}-release.zip
-          deploy: ${{ inputs.deploy && !inputs.snapshot-deploy }}
+          deploy: 'false'
           exportProcessed: ${{ inputs.snapshot-deploy }}
-          ssh_host: ${{ secrets.SERVER_HOST }}
-          ssh_user: ${{ secrets.SERVER_USER }}
-          ssh_key: ${{ secrets.SSH_KEY }}
-          ssh_port: ${{ inputs.ssh-port }}
-          deploy_resource_name: ${{ inputs.resource-name }}
-          deploy_backup_path: ${{ inputs.backup-path }}
-          deploy_path: ${{ secrets.DEPLOY_PATH }}
       - name: Stage exact processed archive
         if: inputs.snapshot-deploy
         shell: bash
         env:
           PROCESSED_ZIP: ${{ steps.upload.outputs.processedZipPath }}
+          PROCESSED_SHA256: ${{ steps.upload.outputs.processedZipSha256 }}
+          ASSET_ID: ${{ steps.upload.outputs.uploadedAssetId }}
+          VERSION_ID: ${{ steps.upload.outputs.uploadedVersionId }}
+          RESOURCE: ${{ inputs.resource-name }}
         run: |
           test -f "$PROCESSED_ZIP"
+          rm -rf -- "$RUNNER_TEMP/cfx-processed"
           mkdir -p "$RUNNER_TEMP/cfx-processed"
           cp -- "$PROCESSED_ZIP" "$RUNNER_TEMP/cfx-processed/resource.zip"
+          python3 <<'PY'
+          import json, os
+          from pathlib import Path
+          fields = {key: os.environ[key] for key in ('PROCESSED_SHA256', 'ASSET_ID', 'VERSION_ID', 'RESOURCE', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')}
+          Path(os.environ['RUNNER_TEMP'], 'cfx-processed', 'provenance.json').write_text(json.dumps(fields, indent=2) + '\n')
+          PY
       - uses: actions/upload-artifact@v4
         if: inputs.snapshot-deploy
         with:
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cfx-processed/resource.zip
+          path: ${{ runner.temp }}/cfx-processed/
           if-no-files-found: error
           retention-days: 14
+      - name: Clean processed archive staging
+        if: always() && inputs.snapshot-deploy
+        shell: bash
+        env:
+          PROCESSED_ZIP: ${{ steps.upload.outputs.processedZipPath }}
+        run: |
+          rm -rf -- "$RUNNER_TEMP/cfx-processed" "cfx-release/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ -n "$PROCESSED_ZIP" ]; then rm -f -- "$PROCESSED_ZIP"; fi
 
   snapshot-publish:
     name: Publish versioned resource snapshot
     needs: cfx
     if: inputs['snapshot-deploy'] && inputs.deploy
-    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
@@ -361,6 +362,7 @@ jobs:
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: cfx-processed
       - uses: $/snapshot
+        id: publish
         with:
           host: ${{ secrets.SERVER_HOST }}
           user: ${{ secrets.SERVER_USER }}
@@ -371,3 +373,16 @@ jobs:
           operation: publish
           zip-path: cfx-processed/resource.zip
           sha256: ${{ needs.cfx.outputs.processed-sha256 }}
+      - name: Record verified publication
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ steps.publish.outputs.deployment }}
+          RESOURCE: ${{ inputs.resource-name }}
+          SHA256: ${{ needs.cfx.outputs.processed-sha256 }}
+          VERSION: ${{ needs.cfx.outputs.uploaded-version }}
+        run: |
+          printf 'Resource: %s\n\nCFX version: %s\n\nSnapshot: %s\n\nSHA-256: %s\n\nStatus: files_deployed_pending_restart\n' "$RESOURCE" "$VERSION" "$DEPLOYMENT" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean deployment artifact
+        if: always()
+        shell: bash
+        run: rm -rf -- cfx-processed

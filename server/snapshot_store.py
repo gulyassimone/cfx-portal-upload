@@ -51,6 +51,31 @@ def current_release(store):
     return release
 
 
+def preflight(config, resource):
+    resource = name(resource)
+    if resource not in config["resources"]:
+        raise ValueError("Resource is not allowed")
+    group = relative(config["resources"][resource])
+    store = Path(config["store"]).resolve(strict=True)
+    release = current_release(store)
+    for path in (store, store / "releases", store / "overlays"):
+        if path.is_symlink() or not path.is_dir() or not os.access(path, os.W_OK | os.X_OK, effective_ids=True):
+            raise ValueError("Publisher directory permissions are not ready")
+    lock = store / ".sync-lock"
+    if lock.is_symlink() or not lock.is_file() or not os.access(lock, os.W_OK, effective_ids=True):
+        raise ValueError("Shared synchronizer lock is not writable")
+    inbox = Path(config["inbox"])
+    if inbox.is_symlink() or not inbox.is_dir() or not os.access(inbox, os.R_OK | os.X_OK, effective_ids=True):
+        raise ValueError("Publisher cannot read the upload inbox")
+    destination = release / group / resource
+    for parent in (destination, *destination.parents):
+        if parent == release:
+            break
+        if parent.is_symlink() or parent.exists() and not parent.is_dir():
+            raise ValueError("Unsafe configured destination")
+    return {"ready": True, "resource": resource, "group": group}
+
+
 def checked_tree(root):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Overlay root must be a regular directory")
