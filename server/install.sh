@@ -15,6 +15,9 @@ install -d -o root -g root -m 755 /usr/local/lib/cfx-deploy
 install -o root -g root -m 644 snapshot_store.py /usr/local/lib/cfx-deploy/snapshot_store.py
 install -o root -g root -m 755 cfx-resource-publish /usr/local/bin/cfx-resource-publish
 install -o root -g root -m 644 config.json /etc/cfx-resource-deploy.json
+store="$(python3 -c 'import json; print(json.load(open("config.json"))["store"])')"
+test -d "$store/releases" && test -L "$store/current"
+install -d -o fivem-resource-sync -g fivem-resource-sync -m 755 "$store/overlays"
 install -d -o "$uploader" -g fivem-resource-sync -m 2750 /var/lib/cfx-deploy/inbox
 sudoers="$(mktemp /etc/sudoers.d/.cfx-deploy.XXXXXXXX)"
 trap 'rm -f -- "$sudoers"' EXIT

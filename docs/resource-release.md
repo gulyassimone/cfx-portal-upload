@@ -1,6 +1,12 @@
 # Shared resource release
 
-Copy [`examples/garage-release.yml`](../examples/garage-release.yml) to the
+For runner registration, Secrets, Variables and server installation, follow
+[`shared-deployment-setup.md`](shared-deployment-setup.md). Shared deployment
+supports the restricted snapshot publisher and verified directory replacement on
+writable non-snapshot servers. The deployment instructions below predate that
+change; the new setup guide takes precedence for deployment configuration.
+
+Copy [`examples/resource-release.yml`](../examples/resource-release.yml) to the
 resource repository as `.github/workflows/release.yml`. Keep its existing
 `ci.yml` unchanged. Publish this workflow and both Action bundles before
 switching the caller to that revision.
@@ -88,7 +94,7 @@ runtime selection remain the custom packager's responsibility.
 | ---------------------- | --------------------------------------------------------------------------------------------------- |
 | `resource-name`        | Required archive root and deploy resource name, e.g. `sa_garage`                                    |
 | `asset-name`           | CFX display name; defaults to `resource-name`                                                       |
-| `runners`              | JSON runner-label array; default `["ubuntu-latest"]`                                                |
+| `runners`              | JSON runner-label array; default `["self-hosted","Linux","X64","cfx-ci"]`                           |
 | `node-version`         | Node version for project commands; default `22`                                                     |
 | `node-version-file`    | Optional caller version file; overrides `node-version`                                              |
 | `manifest-path`        | Workspace-relative source manifest; default `fxmanifest.lua`; its parent is the runtime source root |

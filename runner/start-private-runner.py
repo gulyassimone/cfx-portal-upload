@@ -5,10 +5,12 @@ personal gh token is never copied into the container. No host files or Docker
 socket are mounted. The container is removed when its one job completes.
 """
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import uuid
 
 IMAGE = "ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f"
@@ -19,10 +21,27 @@ def main():
     parser.add_argument("--repo", required=True)
     parser.add_argument("--config", default="config/deployment.local.json")
     parser.add_argument("--run", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="Sequential one-job containers (preflight + publish needs 2)")
+    parser.add_argument("--timeout", type=int, default=1800, help="Maximum wait and execution seconds per container")
     args = parser.parse_args()
-    config = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
+    if not 1 <= args.jobs <= 20 or not 60 <= args.timeout <= 7200:
+        parser.error("jobs must be 1..20 and timeout 60..7200")
+    if args.jobs > 1:
+        for _ in range(args.jobs):
+            subprocess.run([sys.executable, __file__, "--repo", args.repo, "--config", args.config,
+                            "--timeout", str(args.timeout), *(["--run"] if args.run else [])], check=True)
+        return
+    spec = importlib.util.spec_from_file_location(
+        "audit_deployment", Path(__file__).parents[1] / "script/audit-deployment.py"
+    )
+    inventory = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inventory)
+    try:
+        config, rows = inventory.load_inventory(args.config)
+    except ValueError as error:
+        parser.error(str(error))
     repo = args.repo if "/" in args.repo else config["owner"] + "/" + args.repo
-    allowed = {config["owner"] + "/" + name for names in config["groups"].values() for name in names}
+    allowed = {row["repository"] for row in rows if row.get("group") and row.get("resource")}
     if repo not in allowed or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo):
         parser.error("Repository must have a confirmed inventory mapping")
     registration = {"name": "cfx-private-" + uuid.uuid4().hex[:12], "runner_group_id": 1,
@@ -47,16 +66,36 @@ def main():
                    "--pids-limit", "512", "--memory", "2g", "--cpus", "2",
                    IMAGE, "bash", "-c", 'read -r jit; exec ./run.sh --jitconfig "$jit"']
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        process.stdin.write(registered["encoded_jit_config"].encode() + b"\n")
-        process.stdin.close()
         print(f"Runner registered: {repo}; waiting for one job", flush=True)
-        # Forward known lifecycle messages only; never dump diagnostic logs.
-        for line in process.stdout:
-            text = line.decode(errors="replace").strip()
-            if any(marker in text for marker in ["Listening for Jobs", "Running job:", "Job ", "Connected to GitHub"]):
-                print(text.encode("ascii", errors="replace").decode(), flush=True)
-        if process.wait():
+        try:
+            output, _ = process.communicate(registered["encoded_jit_config"].encode() + b"\n", timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "--force", container_name], capture_output=True)
+            process.communicate(timeout=30)
+            raise SystemExit("Runner timed out; container and registration removed") from None
+        # Emit fixed lifecycle summaries, never raw runner/worker diagnostics.
+        seen = set()
+        outcome = None
+        for line in output.splitlines():
+            message = line.decode(errors="replace").strip()
+            summary = None
+            finished = re.search(r"Job .+ completed with result: (Succeeded|Failed|Canceled)$", message)
+            if finished:
+                outcome = finished[1]
+                summary = "Job completed: " + outcome
+            elif "Running job:" in message:
+                summary = "Job started"
+            elif "Listening for Jobs" in message:
+                summary = "Listening for Jobs"
+            elif "Connected to GitHub" in message:
+                summary = "Connected to GitHub"
+            if summary and summary not in seen:
+                print(summary, flush=True)
+                seen.add(summary)
+        if process.returncode:
             raise SystemExit("Ephemeral runner exited with an error")
+        if outcome != "Succeeded":
+            raise SystemExit("Private workflow job did not succeed; inspect its GitHub result")
     finally:
         subprocess.run(["docker", "rm", "--force", container_name], capture_output=True)
         subprocess.run(["gh", "api", "--method", "DELETE", f"repos/{repo}/actions/runners/{registered['runner']['id']}"], capture_output=True)

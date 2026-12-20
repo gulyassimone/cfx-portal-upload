@@ -26,7 +26,7 @@ def main():
     matched = [row for row in rows if row["repository"] in selected]
     if len(matched) != len(selected) or any(not row.get("group") for row in matched):
         raise ValueError("Every selected repository must have a confirmed group")
-    original = args.existing_sync.read_text()
+    original = args.existing_sync.read_text(encoding="utf-8")
     anchor = "            (stage / '.complete').touch()"
     if original.count(anchor) != 1 or "cfx-deploy" in original:
         raise ValueError("Existing synchronizer differs; inspect it before applying this integration")
@@ -39,12 +39,12 @@ def main():
     root = Path(__file__).parent
     for filename in ["snapshot_store.py", "cfx-resource-publish", "install.sh"]:
         shutil.copyfile(root / filename, args.output / filename)
-    (args.output / "fivem-resource-sync").write_text(updated)
-    (args.output / "expected-sync.sha256").write_text(hashlib.sha256(args.existing_sync.read_bytes()).hexdigest() + "\n")
+    (args.output / "fivem-resource-sync").write_text(updated, encoding="utf-8", newline="\n")
+    (args.output / "expected-sync.sha256").write_text(hashlib.sha256(args.existing_sync.read_bytes()).hexdigest() + "\n", encoding="utf-8", newline="\n")
     (args.output / "config.json").write_text(json.dumps({
         "store": str(Path(config["server"]["resourceRoot"]).parent).replace("\\", "/"),
-        "inbox": "/var/lib/cfx-deploy/inbox", "resources": resources}, indent=2) + "\n")
-    (args.output / "uploader.txt").write_text(config["server"]["user"] + "\n")
+        "inbox": "/var/lib/cfx-deploy/inbox", "resources": resources}, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (args.output / "uploader.txt").write_text(config["server"]["user"] + "\n", encoding="utf-8", newline="\n")
     print(f"Prepared {len(matched)} resource(s): {args.output}. No server changes applied.")
 
 

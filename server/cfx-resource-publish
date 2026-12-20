@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, "/usr/local/lib/cfx-deploy")
-from snapshot_store import current_release, publish
+from snapshot_store import preflight, publish
 
 
 def main():
@@ -17,10 +17,7 @@ def main():
     request = json.loads(raw)
     config = json.loads(Path("/etc/cfx-resource-deploy.json").read_text())
     if request.get("operation") == "preflight":
-        current_release(Path(config["store"]).resolve(strict=True))
-        if request["resource"] not in config["resources"]:
-            raise ValueError("Resource is not allowed")
-        print(json.dumps({"ready": True, "resource": request["resource"]}))
+        print(json.dumps(preflight(config, request["resource"])))
     else:
         print(json.dumps(publish(config, request)))
 

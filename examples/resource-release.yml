@@ -1,0 +1,45 @@
+# Copy into a resource repo. Replace PINNED_SHA with a verified uploader commit.
+name: Resource release
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish one resource through the server snapshot publisher
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: cfx-release-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    # Existing mandatory CI must expose workflow_call. Preserve all its checks.
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: checks
+    uses: gulyassimone/cfx-portal-upload/.github/workflows/resource-release.yml@PINNED_SHA
+    with:
+      resource-name: ${{ vars.CFX_RESOURCE_NAME }}
+      asset-name: ${{ vars.CFX_ASSET_NAME }}
+      deploy-branch: ${{ vars.CFX_RELEASE_BRANCH }}
+      runners:
+        ${{ vars.CFX_BUILD_RUNNERS || '["self-hosted","Linux","X64","cfx-ci"]'
+        }}
+      deploy-runners:
+        ${{ vars.CFX_DEPLOY_RUNNERS ||
+        '["self-hosted","Linux","X64","cfx-private"]' }}
+      deploy-enabled: ${{ vars.ENABLE_CFX_DEPLOY == 'true' }}
+      deploy: ${{ inputs.deploy && vars.ENABLE_SERVER_DEPLOY == 'true' }}
+      snapshot-deploy: ${{ vars.CFX_SNAPSHOT_DEPLOY != 'false' }}
+      deploy-path: ${{ vars.CFX_DEPLOY_PATH }}
+      deploy-state-path: ${{ vars.CFX_DEPLOY_STATE_PATH }}
+      backup-reader-uid: ${{ vars.CFX_BACKUP_READER_UID }}
+      backup-reader-image: ${{ vars.CFX_BACKUP_READER_IMAGE }}
+      prune-oldest-version: false
+    secrets:
+      FORUM_COOKIE: ${{ secrets.FORUM_COOKIE }}
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
+      SSH_HOST_FINGERPRINT: ${{ secrets.SSH_HOST_FINGERPRINT }}

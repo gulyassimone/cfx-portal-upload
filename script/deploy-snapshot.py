@@ -19,11 +19,16 @@ def run(command, *, data=None):
 
 
 def main():
+    for key in ("DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_SSH_KEY", "DEPLOY_HOST_FINGERPRINT", "DEPLOY_RESOURCE"):
+        if not os.environ.get(key, "").strip():
+            raise ValueError(f"Missing required configuration: {key}")
     host = os.environ["DEPLOY_HOST"]
     user = os.environ["DEPLOY_USER"]
     port = os.environ.get("DEPLOY_PORT", "22")
     resource = os.environ["DEPLOY_RESOURCE"]
     fingerprint = os.environ["DEPLOY_HOST_FINGERPRINT"]
+    if not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", fingerprint):
+        raise ValueError("Invalid SHA256 host fingerprint")
     operation = os.environ.get("DEPLOY_OPERATION", "preflight")
     if not re.fullmatch(r"[A-Za-z0-9.-]+", host) or not re.fullmatch(r"[a-z_][a-z0-9_-]*", user):
         raise ValueError("Invalid SSH target")
@@ -71,6 +76,15 @@ def main():
         sftp = ["sftp", *options, "-P", port, "-b", "-", target]
         uploaded = False
         try:
+            if operation == "preflight":
+                # Exercise the upload account's real SFTP write/delete permissions.
+                probe = directory / "probe"
+                probe.write_bytes(b"")
+                remote_probe = "/var/lib/cfx-deploy/inbox/" + uuid.uuid4().hex + ".probe"
+                try:
+                    run(sftp, data=f'put "{probe.as_posix()}" "{remote_probe}"\n'.encode())
+                finally:
+                    run(sftp, data=f'rm "{remote_probe}"\n'.encode())
             if archive:
                 source = archive.resolve().as_posix()
                 if any(c in source for c in '\n\r"\\'):
@@ -81,6 +95,12 @@ def main():
                           "sudo -n -u fivem-resource-sync /usr/local/bin/cfx-resource-publish"],
                          data=json.dumps(request).encode())
             receipt = json.loads(output)
+            if receipt.get("resource") != resource:
+                raise ValueError("Publisher response resource mismatch")
+            if operation == "preflight" and receipt.get("ready") is not True:
+                raise ValueError("Publisher did not confirm readiness")
+            if operation != "preflight" and (receipt.get("operation") != operation or not re.fullmatch(r"[0-9]+", str(receipt.get("deployment", "")))):
+                raise ValueError("Invalid publication receipt")
             print(json.dumps(receipt))
             if os.environ.get("GITHUB_OUTPUT") and receipt.get("deployment"):
                 with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:

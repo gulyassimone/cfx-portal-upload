@@ -44,6 +44,11 @@ jobs:
         id: npm-ci-test
         run: npm run ci-test
 
+      - name: Test deployment inventory and snapshot protections
+        run: |
+          python3 -m unittest discover -s script -p 'test_*.py'
+          python3 -m unittest discover -s server -p 'test_*.py'
+
   cfx-portal-upload:
     name: GitHub Actions Test
     runs-on: ubuntu-latest
