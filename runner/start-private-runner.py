@@ -5,6 +5,7 @@ personal gh token is never copied into the container. No host files or Docker
 socket are mounted. The container is removed when its one job completes.
 """
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -30,9 +31,17 @@ def main():
             subprocess.run([sys.executable, __file__, "--repo", args.repo, "--config", args.config,
                             "--timeout", str(args.timeout), *(["--run"] if args.run else [])], check=True)
         return
-    config = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
+    spec = importlib.util.spec_from_file_location(
+        "audit_deployment", Path(__file__).parents[1] / "script/audit-deployment.py"
+    )
+    inventory = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inventory)
+    try:
+        config, rows = inventory.load_inventory(args.config)
+    except ValueError as error:
+        parser.error(str(error))
     repo = args.repo if "/" in args.repo else config["owner"] + "/" + args.repo
-    allowed = {config["owner"] + "/" + name for names in config["groups"].values() for name in names}
+    allowed = {row["repository"] for row in rows if row.get("group") and row.get("resource")}
     if repo not in allowed or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo):
         parser.error("Repository must have a confirmed inventory mapping")
     registration = {"name": "cfx-private-" + uuid.uuid4().hex[:12], "runner_group_id": 1,
