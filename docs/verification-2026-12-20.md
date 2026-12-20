@@ -60,9 +60,10 @@ Eldobható, rootként futó Linux-tesztkonténerben a tényleges telepítővel s
 - nem engedélyezett resource és általános `sudo true` elutasítása;
 - tesztarchívum snapshot-publikálása és a régi snapshot változatlansága.
 
-A valódi szerveren nem futott telepítő, nem változott `current`, nem történt
-resource- vagy szerverrestart. `ENABLE_SERVER_DEPLOY=false`; csak explicit kézi
-`deploy=true` és később engedélyezett kapcsoló indíthat szerverpublikálást.
+A valódi szerveren nem futtattunk telepítőt, nem módosítottuk a `current`
+symlinket, és nem indítottunk resource- vagy szerverrestartot.
+`ENABLE_SERVER_DEPLOY=false`; csak explicit kézi `deploy=true` és később
+engedélyezett kapcsoló indíthat szerverpublikálást.
 
 ## Ellenőrzések és nyitott CI-hibák
 
