@@ -59,5 +59,4 @@ jobs:
         uses: ./
         with:
           cookie: ${{ secrets.FORUM_COOKIE }}
-          zipPath: ./test.zip
-          assetId: 489345
+          skipUpload: 'true'
