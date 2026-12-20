@@ -83,6 +83,20 @@ on:
           publication
         type: string
         default: ''
+      deploy-path:
+        description: Writable resource parent for non-snapshot deployment
+        type: string
+        default: ''
+      deploy-state-path:
+        description: Direct deployment staging/backups outside the resource tree
+        type: string
+        default: ''
+      backup-reader-uid:
+        type: string
+        default: ''
+      backup-reader-image:
+        type: string
+        default: ''
       ssh-port:
         type: string
         default: '22'
@@ -137,14 +151,7 @@ jobs:
           PACKAGE_ZIP: ${{ inputs.package-zip }}
           WEB_ARTIFACT: ${{ inputs.web-artifact-name }}
           WEB_PATH: ${{ inputs.web-build-path }}
-          DEPLOY: ${{ inputs.deploy }}
-          DEPLOY_ENABLED: ${{ inputs.deploy-enabled }}
-          SNAPSHOT_DEPLOY: ${{ inputs.snapshot-deploy }}
         run: |
-          if [ "$DEPLOY_ENABLED" = true ] && [ "$DEPLOY" = true ] && [ "$SNAPSHOT_DEPLOY" != true ]; then
-            echo 'Shared deployment requires snapshot-deploy: true and the restricted server publisher.' >&2
-            exit 1
-          fi
           if [ "$PACKAGE_MODE" = auto ]; then
             if [ -n "$PACKAGE_COMMAND" ]; then PACKAGE_MODE=custom; else PACKAGE_MODE=runtime; fi
           fi
@@ -242,15 +249,16 @@ jobs:
           fi
 
   snapshot-preflight:
-    name: Verify snapshot publisher
+    name: Verify private deployment target
     needs: package
     if:
-      inputs['snapshot-deploy'] && inputs.deploy && inputs['deploy-enabled'] &&
-      github.ref_name == inputs['deploy-branch']
+      inputs.deploy && inputs['deploy-enabled'] && github.ref_name ==
+      inputs['deploy-branch']
     runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
     timeout-minutes: 5
     steps:
       - uses: $/snapshot
+        if: inputs.snapshot-deploy
         with:
           host: ${{ secrets.SERVER_HOST }}
           user: ${{ secrets.SERVER_USER }}
@@ -258,6 +266,20 @@ jobs:
           ssh-key: ${{ secrets.SSH_KEY }}
           host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
           resource: ${{ inputs.resource-name }}
+          operation: preflight
+      - uses: $/direct
+        if: ${{ !inputs.snapshot-deploy }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          port: ${{ inputs.ssh-port }}
+          ssh-key: ${{ secrets.SSH_KEY }}
+          host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          resource: ${{ inputs.resource-name }}
+          parent-path: ${{ inputs.deploy-path || secrets.DEPLOY_PATH }}
+          state-path: ${{ inputs.deploy-state-path }}
+          backup-reader-uid: ${{ inputs.backup-reader-uid }}
+          backup-reader-image: ${{ inputs.backup-reader-image }}
           operation: preflight
 
   cfx:
@@ -313,9 +335,8 @@ jobs:
             ./cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/${{
             inputs.resource-name }}-release.zip
           deploy: 'false'
-          exportProcessed: ${{ inputs.snapshot-deploy }}
+          exportProcessed: 'true'
       - name: Stage exact processed archive
-        if: inputs.snapshot-deploy
         shell: bash
         env:
           PROCESSED_ZIP: ${{ steps.upload.outputs.processedZipPath }}
@@ -335,14 +356,13 @@ jobs:
           Path(os.environ['RUNNER_TEMP'], 'cfx-processed', 'provenance.json').write_text(json.dumps(fields, indent=2) + '\n')
           PY
       - uses: actions/upload-artifact@v4
-        if: inputs.snapshot-deploy
         with:
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cfx-processed/
           if-no-files-found: error
           retention-days: 14
       - name: Clean processed archive staging
-        if: always() && inputs.snapshot-deploy
+        if: always()
         shell: bash
         env:
           PROCESSED_ZIP: ${{ steps.upload.outputs.processedZipPath }}
@@ -382,6 +402,46 @@ jobs:
           VERSION: ${{ needs.cfx.outputs.uploaded-version }}
         run: |
           printf 'Resource: %s\n\nCFX version: %s\n\nSnapshot: %s\n\nSHA-256: %s\n\nStatus: files_deployed_pending_restart\n' "$RESOURCE" "$VERSION" "$DEPLOYMENT" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean deployment artifact
+        if: always()
+        shell: bash
+        run: rm -rf -- cfx-processed
+
+  direct-publish:
+    name: Publish verified resource directory
+    needs: cfx
+    if: ${{ !inputs.snapshot-deploy && inputs.deploy }}
+    runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cfx-processed
+      - uses: $/direct
+        id: publish
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          port: ${{ inputs.ssh-port }}
+          ssh-key: ${{ secrets.SSH_KEY }}
+          host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          resource: ${{ inputs.resource-name }}
+          parent-path: ${{ inputs.deploy-path || secrets.DEPLOY_PATH }}
+          state-path: ${{ inputs.deploy-state-path }}
+          backup-reader-uid: ${{ inputs.backup-reader-uid }}
+          backup-reader-image: ${{ inputs.backup-reader-image }}
+          operation: publish
+          zip-path: cfx-processed/resource.zip
+          sha256: ${{ needs.cfx.outputs.processed-sha256 }}
+      - name: Record verified publication
+        shell: bash
+        env:
+          DEPLOYMENT: ${{ steps.publish.outputs.deployment }}
+          RESOURCE: ${{ inputs.resource-name }}
+          SHA256: ${{ needs.cfx.outputs.processed-sha256 }}
+        run: |
+          printf 'Resource: %s\n\nDeployment: %s\n\nSHA-256: %s\n\nStatus: files_deployed_pending_restart\n' "$RESOURCE" "$DEPLOYMENT" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean deployment artifact
         if: always()
         shell: bash

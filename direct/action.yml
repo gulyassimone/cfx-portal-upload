@@ -1,0 +1,66 @@
+name: CFX direct resource publication
+description: Verified directory replacement on a writable non-snapshot server
+inputs:
+  host:
+    required: true
+    description: Private SSH host
+  user:
+    required: true
+    description: Existing deployment account
+  port:
+    default: '22'
+    description: SSH port
+  ssh-key:
+    required: true
+    description: SSH private key
+  host-fingerprint:
+    required: true
+    description: Verified ED25519 SHA256 host fingerprint
+  resource:
+    required: true
+    description: Runtime resource name
+  parent-path:
+    required: true
+    description: Existing writable resource parent directory
+  state-path:
+    required: true
+    description: Writable staging and backup directory outside resources
+  backup-reader-uid:
+    default: ''
+    description:
+      Optional existing backup reader UID whose ACL access must be retained
+  backup-reader-image:
+    default: ''
+    description:
+      Optional existing backup image for an actual read test before activation
+  operation:
+    default: preflight
+    description: preflight or publish
+  zip-path:
+    description: Exact CFX processed ZIP
+  sha256:
+    description: Expected processed ZIP checksum
+outputs:
+  deployment:
+    description: Verified deployment identifier
+    value: ${{ steps.publish.outputs.deployment }}
+runs:
+  using: composite
+  steps:
+    - id: publish
+      shell: bash
+      env:
+        DEPLOY_HOST: ${{ inputs.host }}
+        DEPLOY_USER: ${{ inputs.user }}
+        DEPLOY_PORT: ${{ inputs.port }}
+        DEPLOY_SSH_KEY: ${{ inputs.ssh-key }}
+        DEPLOY_HOST_FINGERPRINT: ${{ inputs.host-fingerprint }}
+        DEPLOY_RESOURCE: ${{ inputs.resource }}
+        DEPLOY_PARENT: ${{ inputs.parent-path }}
+        DEPLOY_STATE: ${{ inputs.state-path }}
+        DEPLOY_BACKUP_READER_UID: ${{ inputs.backup-reader-uid }}
+        DEPLOY_BACKUP_READER_IMAGE: ${{ inputs.backup-reader-image }}
+        DEPLOY_OPERATION: ${{ inputs.operation }}
+        DEPLOY_ZIP: ${{ inputs.zip-path }}
+        DEPLOY_ZIP_SHA256: ${{ inputs.sha256 }}
+      run: python3 "$GITHUB_ACTION_PATH/../script/deploy-direct.py"

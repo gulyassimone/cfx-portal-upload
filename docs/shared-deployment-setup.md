@@ -1,4 +1,36 @@
-# Közös CFX release és snapshot deploy
+# Közös CFX release és szerverdeploy
+
+## A megfelelő célgép és deploy-mód
+
+A `game-01` nem az előző snapshot-inventory szervere. Az infra inventoryban
+`game-01` szerepel; a meglévő SSH-kapcsolat neve `magyar-rp-test-linux`. Itt az
+írható resource-fa a `/srv/fivem/magyar-server-linux/data/server-data/resources`
+könyvtárban van. Ehhez **nem kell admintelepítő**: `CFX_SNAPSHOT_DEPLOY=false`,
+a cél resource szülője `CFX_DEPLOY_PATH`, a resources fán kívüli staging/backup
+pedig `CFX_DEPLOY_STATE_PATH`. A pilot ezt a módot használja.
+
+A közös workflow két ellenőrzött backendet támogat. Snapshotos szerveren
+`snapshot-deploy: true` marad, és az alábbi admintelepítés szükséges. Normál,
+írható könyvtárfán explicit `snapshot-deploy: false` kell. A direct backend
+elutasítja a célútvonal bármely symlink-ősét, így snapshotos `current` útvonal
+védelme nem kerülhető meg vele.
+
+A direct job ugyanazt a rögzített SSH-fingerprintet és belső runnert használja.
+Nem ad sudo-parancsot: a meglévő deploy-fiók írható mappáiban, közös fájlzár
+alatt kicsomagol, teljes hash-listát ellenőriz, megőrzi a korábbi teljes
+könyvtárat, majd cserél és újraellenőriz. Két átnevezés között rövid ideig
+hiányozhat a célmappa; hibánál visszaállít, folyamatmegszakítás után a következő
+preflight feldolgozza a journalt. Korábbi managed deploy utáni helyi
+módosításnál vagy piszkos kezdeti Git-checkoutnál megáll.
+
+A game-01 backupjának UID 20001 olvasási jogát ACL-lel megőrzi.
+`CFX_BACKUP_READER_UID=20001`, `CFX_BACKUP_READER_IMAGE` pedig a már használt
+backup-image azonosítója. A tényleges image ezen UID-val, hálózat és írási
+hostmount nélkül minden új fájl olvashatóságát ellenőrzi még aktiválás előtt. A
+régi resource teljes tartalma, Git-metaadataival együtt a staging-root
+`backups/<deployment>` mappájában marad. Az új futtatott könyvtárban csak a
+feldolgozott csomag fájljai lesznek; szerveroldali forrásmódosítás helyett
+ezután a resource repójában kell dolgozni.
 
 Másolható hívó:
 [`examples/resource-release.yml`](../examples/resource-release.yml). A
@@ -62,8 +94,9 @@ nem bizonyítja annak helyességét. Az opcionális `ssh-port` alapértéke `22`
 snapshot deploy nem használ `DEPLOY_PATH` secretet: a szerver oldali allowlist
 határozza meg a célkönyvtárat. A `backup-path` és `DEPLOY_PATH` régi interfésze
 kompatibilitás miatt megmaradt, de a közös workflow nem használja.
-`snapshot-deploy: false` és aktív szerverdeploy együtt hibát ad; közvetlen
-`unzip`/`rsync` telepítésre a közös workflow nem tér vissza.
+`snapshot-deploy: false` esetén `deploy-path` és `deploy-state-path` szükséges;
+a két útvonal azonos fájlrendszeren legyen. A direct backend teljes ellenőrzött
+könyvtárcserét használ, nem ráírásos `unzip`/`rsync` telepítést.
 
 ## Runner-hozzáférés több repóhoz
 

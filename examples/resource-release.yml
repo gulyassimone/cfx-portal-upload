@@ -29,7 +29,11 @@ jobs:
         '["self-hosted","Linux","X64","cfx-private"]' }}
       deploy-enabled: ${{ vars.ENABLE_CFX_DEPLOY == 'true' }}
       deploy: ${{ inputs.deploy && vars.ENABLE_SERVER_DEPLOY == 'true' }}
-      snapshot-deploy: true
+      snapshot-deploy: ${{ vars.CFX_SNAPSHOT_DEPLOY != 'false' }}
+      deploy-path: ${{ vars.CFX_DEPLOY_PATH }}
+      deploy-state-path: ${{ vars.CFX_DEPLOY_STATE_PATH }}
+      backup-reader-uid: ${{ vars.CFX_BACKUP_READER_UID }}
+      backup-reader-image: ${{ vars.CFX_BACKUP_READER_IMAGE }}
       prune-oldest-version: false
     secrets:
       FORUM_COOKIE: ${{ secrets.FORUM_COOKIE }}

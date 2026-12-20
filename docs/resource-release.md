@@ -2,9 +2,9 @@
 
 For runner registration, Secrets, Variables and server installation, follow
 [`shared-deployment-setup.md`](shared-deployment-setup.md). Shared deployment
-now requires the restricted snapshot publisher; direct SSH extraction is no
-longer used. The deployment instructions below predate that change; the new
-setup guide takes precedence for deployment configuration.
+supports the restricted snapshot publisher and verified directory replacement on
+writable non-snapshot servers. The deployment instructions below predate that
+change; the new setup guide takes precedence for deployment configuration.
 
 Copy [`examples/resource-release.yml`](../examples/resource-release.yml) to the
 resource repository as `.github/workflows/release.yml`. Keep its existing
