@@ -1,6 +1,5 @@
 name: Reusable FiveM resource CI
-
-on:
+'on':
   workflow_call:
     inputs:
       resource-name:
@@ -22,37 +21,28 @@ on:
         required: false
         type: string
         default: '22'
-
 permissions:
   contents: read
-
 jobs:
   resource:
     name: Check Lua resource
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install pinned CfxLua parser
-        run: npm install --prefix "$RUNNER_TEMP/cfx-syntax" --no-save @johnnymorganz/stylua-bin@2.6.0
-      - name: Parse resource Lua without rewriting source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f fxmanifest.lua
-          while IFS= read -r -d '' file; do
-            case "${file,,}" in docs/*|install/*|installation/*|sql/*) continue ;; esac
-            # StyLua 2.6 parses CfxLua except its newer optional bracket token.
-            # Normalize only parser input; never rewrite or skip a source file.
-            python3 -c 'import pathlib,re,sys; print(re.sub(r"\?(?=\[)", "", pathlib.Path(sys.argv[1]).read_text()), end="")' "$file" |
-              "$RUNNER_TEMP/cfx-syntax/node_modules/.bin/stylua" --syntax CfxLua --no-editorconfig --stdin-filepath "$file" - > /dev/null
-          done < <(git ls-files -z -- '*.lua')
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Verify runner CfxLua parser
+      run: 'command -v stylua >/dev/null
 
+        test "$(stylua --version)" = "stylua 2.6.0"'
+    - name: Parse resource Lua without rewriting source
+      shell: bash
+      run: "set -euo pipefail\ntest -f fxmanifest.lua\nwhile IFS= read -r -d '' file; do\n  case \"${file,,}\" in docs/*|install/*|installation/*|sql/*)\
+        \ continue ;; esac\n  # StyLua 2.6 parses CfxLua except its newer optional bracket token.\n  # Normalize only parser\
+        \ input; never rewrite or skip a source file.\n  python3 -c 'import pathlib,re,sys; print(re.sub(r\"\\?(?=\\[)\",\
+        \ \"\", pathlib.Path(sys.argv[1]).read_text()), end=\"\")' \"$file\" |\n    stylua --syntax CfxLua --no-editorconfig\
+        \ --stdin-filepath \"$file\" - > /dev/null\ndone < <(git ls-files -z -- '*.lua')\n"
   web:
     name: Build web UI
     if: inputs['web-build-path'] != ''
@@ -62,22 +52,31 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ inputs['node-version'] }}
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install locked dependencies
-        run: npm ci
-      - name: Build production web UI
-        run: npm run build
-      - name: Save production web build
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs['resource-name'] }}-web-${{ github.sha }}
-          path: ${{ inputs['web-build-path'] }}
-          if-no-files-found: error
-          retention-days: 14
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Require Node.js in runner tool cache
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        CFX_REQUIRED_NODE: ${{ inputs['node-version'] }}
+      run: "if ! compgen -G \"$RUNNER_TOOL_CACHE/node/${CFX_REQUIRED_NODE#v}.*/x64.complete\" >/dev/null; then\n  echo \"\
+        ::error::Infra must preinstall Node.js $CFX_REQUIRED_NODE in RUNNER_TOOL_CACHE; CI does not install runtimes.\"\n\
+        \  exit 1\nfi"
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs['node-version'] }}
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+        check-latest: false
+    - name: Install locked dependencies
+      run: npm ci
+    - name: Build production web UI
+      run: npm run build
+    - name: Save production web build
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs['resource-name'] }}-web-${{ github.sha }}
+        path: ${{ inputs['web-build-path'] }}
+        if-no-files-found: error
+        retention-days: 14
