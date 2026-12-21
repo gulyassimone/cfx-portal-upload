@@ -1,6 +1,10 @@
 name: Reusable FiveM resource CI
 'on':
   workflow_call:
+    secrets:
+      DEPENDENCY_APP_PRIVATE_KEY:
+        description: Private key for the existing read-only fixture App
+        required: false
     inputs:
       resource-name:
         description: FiveM resource name
@@ -16,8 +20,18 @@ name: Reusable FiveM resource CI
         required: false
         type: string
         default: ''
+      run-resource-tests:
+        description: Run the resource-owned tests/ci.sh after Lua validation
+        required: false
+        type: boolean
+        default: false
+      collector-fixture-ref:
+        description: Full commit SHA of the collector source fixture for resource tests
+        required: false
+        type: string
+        default: ''
       node-version:
-        description: Node.js version for a web build
+        description: Cached Node.js major, minor or full version for a web build
         required: false
         type: string
         default: '22'
@@ -28,21 +42,63 @@ jobs:
     name: Check Lua resource
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 10
+    env:
+      RESOURCE_PATH: ${{ inputs['collector-fixture-ref'] != '' && 'ci-fixtures/[modules]/[entertainment]/resource' || '.' }}
     steps:
+    - name: Validate requested collector fixture
+      if: inputs['collector-fixture-ref'] != ''
+      shell: bash
+      env:
+        FIXTURE_REF: ${{ inputs['collector-fixture-ref'] }}
+      run: |
+        if [[ ! "$FIXTURE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+          echo '::error::Pass a full collector fixture commit SHA.'
+          exit 1
+        fi
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
+        path: ${{ env.RESOURCE_PATH }}
     - name: Verify runner CfxLua parser
       run: 'command -v stylua >/dev/null
 
         test "$(stylua --version)" = "stylua 2.6.0"'
     - name: Parse resource Lua without rewriting source
       shell: bash
+      working-directory: ${{ env.RESOURCE_PATH }}
       run: "set -euo pipefail\ntest -f fxmanifest.lua\nwhile IFS= read -r -d '' file; do\n  case \"${file,,}\" in docs/*|install/*|installation/*|sql/*)\
         \ continue ;; esac\n  # StyLua 2.6 parses CfxLua except its newer optional bracket token.\n  # Normalize only parser\
         \ input; never rewrite or skip a source file.\n  python3 -c 'import pathlib,re,sys; print(re.sub(r\"\\?(?=\\[)\",\
         \ \"\", pathlib.Path(sys.argv[1]).read_text()), end=\"\")' \"$file\" |\n    stylua --syntax CfxLua --no-editorconfig\
         \ --stdin-filepath \"$file\" - > /dev/null\ndone < <(git ls-files -z -- '*.lua')\n"
+    - name: Create read-only collector fixture token
+      if: inputs['run-resource-tests'] && inputs['collector-fixture-ref'] != ''
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+      id: collector-token
+      with:
+        client-id: ${{ vars.DEPENDENCY_APP_CLIENT_ID }}
+        private-key: ${{ secrets.DEPENDENCY_APP_PRIVATE_KEY }}
+        owner: ${{ github.repository_owner }}
+        repositories: sa_log_collector
+        permission-contents: read
+    - name: Checkout collector source fixture
+      if: inputs['run-resource-tests'] && inputs['collector-fixture-ref'] != ''
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: gulyassimone/sa_log_collector
+        ref: ${{ inputs['collector-fixture-ref'] }}
+        path: ci-fixtures/[infra]/sa_log_collector
+        token: ${{ steps.collector-token.outputs.token }}
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          server/outbox_forwarder.lua
+          server/durable_queue.lua
+    - name: Run resource tests
+      if: inputs['run-resource-tests']
+      shell: bash
+      working-directory: ${{ env.RESOURCE_PATH }}
+      run: bash tests/ci.sh
   web:
     name: Build web UI
     if: inputs['web-build-path'] != ''
@@ -60,9 +116,32 @@ jobs:
       working-directory: ${{ github.workspace }}
       env:
         CFX_REQUIRED_NODE: ${{ inputs['node-version'] }}
-      run: "if ! compgen -G \"$RUNNER_TOOL_CACHE/node/${CFX_REQUIRED_NODE#v}.*/x64.complete\" >/dev/null; then\n  echo \"\
-        ::error::Infra must preinstall Node.js $CFX_REQUIRED_NODE in RUNNER_TOOL_CACHE; CI does not install runtimes.\"\n\
-        \  exit 1\nfi"
+      run: |
+        set -euo pipefail
+        version=${CFX_REQUIRED_NODE#v}
+        version=${version%.x}
+        if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+          echo '::error::Node.js must be specified as a cached major, minor or full version.'
+          exit 1
+        fi
+
+        found=false
+        for marker in "${RUNNER_TOOL_CACHE:?}/node/"*/x64.complete; do
+          [[ -f "$marker" ]] || continue
+          directory=${marker%/x64.complete}
+          cached=${directory##*/}
+          [[ "$cached" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+          [[ "$cached" == "$version" || "$cached" == "$version".* ]] || continue
+          if [[ ! -x "$directory/x64/bin/node" ]]; then
+            echo "::error::Node.js $cached has a cache marker and no executable."
+            exit 1
+          fi
+          found=true
+        done
+        if [[ "$found" != true ]]; then
+          echo "::error::Infra must preinstall Node.js $CFX_REQUIRED_NODE in RUNNER_TOOL_CACHE."
+          exit 1
+        fi
     - uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs['node-version'] }}
