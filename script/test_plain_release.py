@@ -50,3 +50,63 @@ class PlainRelease(unittest.TestCase):
             manifest.write_text("version '1.1'\nlegacyversion '1.0'\n")
             subprocess.run(['bash','-ec',normalize['run']], cwd=tmp,check=True)
             self.assertEqual(manifest.read_text(), "version '1.1.0'\nlegacyversion '1.0'\n")
+
+    def test_snapshot_uses_configured_relay_without_upload_ssh_access(self):
+        for job in ("snapshot-preflight", "snapshot-publish", "plain-publish"):
+            self.assertIn("vars.CFX_SSH_PORT", self.jobs[job]["steps"][-1]["with"]["port"])
+        for step in self.jobs["cfx"]["steps"]:
+            for key, value in step.get("with", {}).items():
+                if key in ("ssh_host", "ssh_user", "ssh_key", "deploy_path"):
+                    self.assertIn("inputs.deploy && !inputs.snapshot-deploy &&", value)
+            if "SSH_KEY" in step.get("env", {}):
+                self.assertIn("!inputs.snapshot-deploy", step["if"])
+
+    def test_snapshot_cannot_skip_preflight_or_fall_back_to_plain(self):
+        self.assertIn("!inputs.deploy && needs.snapshot-preflight.result == 'skipped'", self.jobs["cfx"]["if"])
+        self.assertIn("DEPLOY", self.jobs["package"]["steps"][2]["env"])
+
+    def test_only_snapshot_jobs_can_publish(self):
+        job = self.jobs["cfx"]
+        self.assertNotIn("secrets.SSH_KEY", str(job))
+        upload = next(step for step in job["steps"] if step.get("id") == "upload")
+        self.assertEqual(upload["with"]["deploy"], "false")
+        self.assertNotIn("deploy_path", upload["with"])
+
+    def test_reject_unapproved_publish_requests(self):
+        import subprocess
+        step = next(s for s in self.jobs["package"]["steps"] if s.get("id") == "packaging-inputs")
+        for override in ({"APPROVED": "false"}, {"PORTAL": "false"}, {"SNAPSHOT": "false"},
+                         {"EVENT": "push"}, {"REF": "refs/tags/main"}, {"PORT": ""}):
+            env = dict(DEPLOY="true", APPROVED="true", PLAIN="false", PORTAL="true", SNAPSHOT="true",
+                       EVENT="workflow_dispatch", REF="refs/heads/main", BRANCH="main", PORT="2222",
+                       PACKAGE_MODE="runtime", GITHUB_OUTPUT="/dev/null")
+            def run():
+                return subprocess.run(["bash", "-ec", step["run"]], env=env, capture_output=True).returncode
+            self.assertEqual(run(), 0)
+            env.update(override)
+            self.assertNotEqual(run(), 0, override)
+
+    def test_release_uses_only_complete_cached_node(self):
+        import subprocess
+        import tempfile
+        steps = self.jobs["package"]["steps"]
+        node = next(s for s in steps if s.get("id") == "cached-node")
+        self.assertFalse(any("actions/setup-node" in s.get("uses", "") for s in steps))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp, "node/22.15.0")
+            binary = root / "x64/bin/node"
+            binary.parent.mkdir(parents=True)
+            binary.touch(mode=0o755)
+            env = dict(RUNNER_TOOL_CACHE=tmp, NODE_VERSION="22", NODE_FILE="", GITHUB_PATH=tmp+"/path")
+            def run():
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", node["run"]], env=env, capture_output=True)
+            self.assertNotEqual(run().returncode, 0)
+            (root / "x64.complete").touch()
+            self.assertEqual(run().returncode, 0)
+            self.assertEqual(Path(env["GITHUB_PATH"]).read_text().strip(), str(binary.parent))
+
+    def test_upload_requires_explicit_opt_in_and_release_branch(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["deploy-enabled"]["default"], "false")
+        self.assertIn("github.event_name == 'workflow_dispatch'", self.jobs["cfx"]["if"])
+        self.assertIn("github.ref_type == 'branch'", self.jobs["cfx"]["if"])
