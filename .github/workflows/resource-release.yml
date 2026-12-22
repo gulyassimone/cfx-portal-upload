@@ -122,7 +122,7 @@ permissions:
 
 jobs:
   package:
-    name: Package verified resource
+    name: "Release / Package"
     # This workflow runs trusted project commands; do not run it for pull requests.
     if:
       github.event_name != 'pull_request' && github.event_name !=
@@ -249,7 +249,7 @@ jobs:
           fi
 
   snapshot-preflight:
-    name: Verify private deployment target
+    name: "Deploy / Preflight"
     needs: package
     if:
       inputs.deploy && inputs['deploy-enabled'] && github.ref_name ==
@@ -283,7 +283,7 @@ jobs:
           operation: preflight
 
   cfx:
-    name: CFX upload and deploy
+    name: "Release / CFX"
     needs: [package, snapshot-preflight]
     if:
       always() && needs.package.result == 'success' && ((!inputs.deploy &&
@@ -371,7 +371,7 @@ jobs:
           if [ -n "$PROCESSED_ZIP" ]; then rm -f -- "$PROCESSED_ZIP"; fi
 
   snapshot-publish:
-    name: Publish versioned resource snapshot
+    name: "Deploy / Publish / Snapshot"
     needs: cfx
     if: inputs['snapshot-deploy'] && inputs.deploy
     runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
@@ -408,7 +408,7 @@ jobs:
         run: rm -rf -- cfx-processed
 
   direct-publish:
-    name: Publish verified resource directory
+    name: "Deploy / Publish / Directory"
     needs: cfx
     if: ${{ !inputs.snapshot-deploy && inputs.deploy }}
     runs-on: ${{ fromJSON(inputs.snapshot-runners || inputs.deploy-runners) }}
