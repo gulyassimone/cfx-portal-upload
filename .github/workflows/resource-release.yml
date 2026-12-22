@@ -51,6 +51,10 @@ on:
         description: Workspace-relative ZIP produced by custom package-command
         type: string
         default: ''
+      legacy-version:
+        description: Expand legacy two-part manifest versions in the packaging checkout
+        type: boolean
+        default: false
       plain-snapshot:
         description: Explicitly publish the verified runtime ZIP without Portal processing
         type: boolean
@@ -189,6 +193,11 @@ jobs:
         with:
           name: ${{ inputs.web-artifact-name }}
           path: ${{ steps.web-destination.outputs.path }}
+      - name: Normalize legacy manifest version for packaging
+        if: inputs['legacy-version']
+        shell: bash
+        run: |
+          sed -E -i "s/^(version '[0-9]+[.][0-9]+)'$/\\1.0'/" fxmanifest.lua
       - name: Set release version and verify existing web files
         id: prepare
         uses: $/package
