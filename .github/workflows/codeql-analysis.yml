@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze
+    name: "Security / CodeQL"
     runs-on: ubuntu-latest
 
     strategy:

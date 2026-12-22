@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test-typescript:
-    name: TypeScript Tests
+    name: "Test / TypeScript / Suite"
     runs-on: ubuntu-latest
 
     steps:
@@ -45,7 +45,7 @@ jobs:
         run: npm run ci-test
 
   cfx-portal-upload:
-    name: GitHub Actions Test
+    name: "Test / Action / Integration"
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
 

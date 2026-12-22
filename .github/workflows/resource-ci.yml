@@ -25,7 +25,7 @@ permissions:
   contents: read
 jobs:
   resource:
-    name: Check Lua resource
+    name: "Syntax / CfxLua"
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 10
     steps:
@@ -44,7 +44,7 @@ jobs:
         \ \"\", pathlib.Path(sys.argv[1]).read_text()), end=\"\")' \"$file\" |\n    stylua --syntax CfxLua --no-editorconfig\
         \ --stdin-filepath \"$file\" - > /dev/null\ndone < <(git ls-files -z -- '*.lua')\n"
   web:
-    name: Build web UI
+    name: "Build / Web"
     if: inputs['web-build-path'] != ''
     runs-on: ${{ fromJSON(inputs.runners) }}
     timeout-minutes: 20

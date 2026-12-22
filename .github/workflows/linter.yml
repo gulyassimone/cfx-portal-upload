@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   lint:
-    name: Lint Codebase
+    name: "Lint / TypeScript"
     runs-on: ubuntu-latest
 
     steps:

@@ -104,7 +104,7 @@ permissions:
 
 jobs:
   package:
-    name: Package verified resource
+    name: "Release / Package"
     # This workflow runs trusted project commands; do not run it for pull requests.
     if:
       github.event_name != 'pull_request' && github.event_name !=
@@ -231,7 +231,7 @@ jobs:
           fi
 
   snapshot-preflight:
-    name: Verify snapshot publisher
+    name: "Deploy / Preflight"
     needs: package
     if:
       inputs['snapshot-deploy'] && inputs.deploy && inputs['deploy-enabled'] &&
@@ -250,7 +250,7 @@ jobs:
           operation: preflight
 
   cfx:
-    name: CFX upload and deploy
+    name: "Release / CFX"
     needs: [package, snapshot-preflight]
     if:
       always() && needs.package.result == 'success' &&
@@ -350,7 +350,7 @@ jobs:
           retention-days: 14
 
   snapshot-publish:
-    name: Publish versioned resource snapshot
+    name: "Deploy / Publish / Snapshot"
     needs: cfx
     if: inputs['snapshot-deploy'] && inputs.deploy
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}

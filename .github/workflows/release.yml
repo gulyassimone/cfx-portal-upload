@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   lint:
-    name: Lint Codebase
+    name: "Release / Publish"
     runs-on: ubuntu-latest
 
     steps:
