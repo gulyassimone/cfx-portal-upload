@@ -51,9 +51,13 @@ on:
         description: Workspace-relative ZIP produced by custom package-command
         type: string
         default: ''
+      plain-snapshot:
+        description: Explicitly publish the verified runtime ZIP without Portal processing
+        type: boolean
+        default: false
       deploy-enabled:
         description:
-          Enable CFX upload and deployment; false only publishes artifacts
+          Enable Portal processing. Disable for an explicit plain snapshot.
         type: boolean
         default: true
       prune-oldest-version:
@@ -128,12 +132,19 @@ jobs:
         id: packaging-inputs
         shell: bash
         env:
+          PLAIN: ${{ inputs.plain-snapshot }}
+          PORTAL: ${{ inputs.deploy-enabled }}
+          SNAPSHOT: ${{ inputs.snapshot-deploy }}
           PACKAGE_MODE: ${{ inputs.package-mode }}
           PACKAGE_COMMAND: ${{ inputs.package-command }}
           PACKAGE_ZIP: ${{ inputs.package-zip }}
           WEB_ARTIFACT: ${{ inputs.web-artifact-name }}
           WEB_PATH: ${{ inputs.web-build-path }}
         run: |
+          if [ "$PLAIN" = true ] && { [ "$PORTAL" = true ] || [ "$SNAPSHOT" != true ]; }; then
+            echo 'Plain releases require snapshot deployment with Portal disabled.' >&2
+            exit 1
+          fi
           if [ "$PACKAGE_MODE" = auto ]; then
             if [ -n "$PACKAGE_COMMAND" ]; then PACKAGE_MODE=custom; else PACKAGE_MODE=runtime; fi
           fi
@@ -234,7 +245,8 @@ jobs:
     name: Verify snapshot publisher
     needs: package
     if:
-      inputs['snapshot-deploy'] && inputs.deploy && inputs['deploy-enabled'] &&
+      inputs['snapshot-deploy'] && inputs.deploy &&
+      (inputs['deploy-enabled'] || inputs['plain-snapshot']) &&
       github.ref_name == inputs['deploy-branch']
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 5
@@ -253,7 +265,7 @@ jobs:
     name: CFX upload and deploy
     needs: [package, snapshot-preflight]
     if:
-      always() && needs.package.result == 'success' &&
+      always() && !inputs['plain-snapshot'] && needs.package.result == 'success' &&
       (needs.snapshot-preflight.result == 'success' ||
       needs.snapshot-preflight.result == 'skipped') && inputs['deploy-enabled']
       && github.ref_name == inputs['deploy-branch']
@@ -371,3 +383,37 @@ jobs:
           operation: publish
           zip-path: cfx-processed/resource.zip
           sha256: ${{ needs.cfx.outputs.processed-sha256 }}
+
+  plain-publish:
+    name: Publish verified runtime ZIP without Portal processing
+    needs: [package, snapshot-preflight]
+    if: >-
+      inputs['plain-snapshot'] && inputs.deploy && inputs['snapshot-deploy'] &&
+      !inputs['deploy-enabled'] && github.ref_type == 'branch' &&
+      github.ref_name == inputs['deploy-branch'] && github.event_name == 'workflow_dispatch'
+    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: runtime
+      - uses: $/package
+        with:
+          operation: inspect
+          resource-name: ${{ inputs.resource-name }}
+          zip-path: runtime/${{ inputs.resource-name }}-release.zip
+          expected-version: ${{ needs.package.outputs.version }}
+          expected-sha256: ${{ needs.package.outputs.sha256 }}
+          web-build-path: ${{ inputs.web-build-path }}
+      - uses: $/snapshot
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          port: ${{ inputs.ssh-port }}
+          ssh-key: ${{ secrets.SSH_KEY }}
+          host-fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          resource: ${{ inputs.resource-name }}
+          operation: publish
+          zip-path: runtime/${{ inputs.resource-name }}-release.zip
+          sha256: ${{ needs.package.outputs.sha256 }}
