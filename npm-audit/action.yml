@@ -1,0 +1,7 @@
+name: Audit npm dependencies on Linux
+description: Audit the full dependency tree with a time-limited exception for reviewed Windows-only ESLint advisories
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/policy.py"
