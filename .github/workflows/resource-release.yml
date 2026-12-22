@@ -90,7 +90,7 @@ permissions:
 
 jobs:
   package:
-    name: Package verified resource
+    name: "Release / Package"
     # This workflow runs trusted project commands; do not run it for pull requests.
     if:
       github.event_name != 'pull_request' && github.event_name !=
@@ -217,7 +217,7 @@ jobs:
           fi
 
   cfx:
-    name: CFX upload and deploy
+    name: "Release / CFX"
     needs: package
     if:
       (inputs['deploy-enabled'] || vars.ENABLE_CFX_DEPLOY == 'true') &&
