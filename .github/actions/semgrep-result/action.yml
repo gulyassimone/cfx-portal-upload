@@ -1,0 +1,28 @@
+name: Check Semgrep results
+description: Fail on scan errors, an empty scan, or error-severity findings.
+inputs:
+  report:
+    description: Path to the Semgrep JSON report in the caller workspace
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SEMGREP_REPORT: ${{ inputs.report }}
+      run: |
+        python3 - "$SEMGREP_REPORT" <<'PY'
+        import json
+        import sys
+        from pathlib import Path
+
+        document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+        if not document["paths"]["scanned"]:
+            raise SystemExit("Semgrep scanned no files")
+
+        findings = document["results"]
+        failures = sum(item["extra"]["severity"] == "ERROR" for item in findings)
+        errors = len(document["errors"])
+        print(f"Semgrep: {failures} blocking findings, {len(findings) - failures} review findings, {errors} scan errors")
+        raise SystemExit(bool(failures or errors))
+        PY
