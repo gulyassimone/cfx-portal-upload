@@ -103,6 +103,7 @@ on:
         required: false
 
 permissions:
+  id-token: write
   contents: read
 
 jobs:
@@ -216,9 +217,10 @@ jobs:
           const destination = path.join(path.dirname(process.env.MANIFEST_PATH), process.env.WEB_PATH);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${destination}\n`);
           NODE
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         if: inputs.web-artifact-name != ''
         with:
+          operation: download
           name: ${{ inputs.web-artifact-name }}
           path: ${{ steps.web-destination.outputs.path }}
       - name: Normalize legacy manifest version for packaging
@@ -262,12 +264,12 @@ jobs:
           echo
           "name=${RESOURCE_NAME}-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         with:
+          operation: upload
           name: ${{ steps.artifact-name.outputs.name }}
           path: ${{ steps.collect.outputs.artifact-directory }}
           if-no-files-found: error
-          retention-days: 14
       - name: Remove temporary artifact staging
         if: always()
         shell: bash
@@ -322,8 +324,9 @@ jobs:
             echo 'Missing required upload secret: FORUM_COOKIE' >&2
             exit 1
           fi
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         with:
+          operation: download
           name: ${{ needs.package.outputs.artifact-name }}
           path: cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/
       - name: Verify downloaded ZIP identity and read version
@@ -361,13 +364,13 @@ jobs:
           test -f "$PROCESSED_ZIP"
           mkdir -p "$RUNNER_TEMP/cfx-processed"
           cp -- "$PROCESSED_ZIP" "$RUNNER_TEMP/cfx-processed/resource.zip"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         if: inputs.snapshot-deploy
         with:
+          operation: upload
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cfx-processed/resource.zip
           if-no-files-found: error
-          retention-days: 14
 
   snapshot-publish:
     name: Publish versioned resource snapshot
@@ -376,8 +379,9 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         with:
+          operation: download
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: cfx-processed
       - uses: gulyassimone/cfx-portal-upload/snapshot@ed8b2c293016809c8a067bdb5049a59059ac0a02
@@ -402,8 +406,9 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
         with:
+          operation: download
           name: ${{ needs.package.outputs.artifact-name }}
           path: runtime
       - uses: gulyassimone/cfx-portal-upload/package@ed8b2c293016809c8a067bdb5049a59059ac0a02
