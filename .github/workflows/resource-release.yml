@@ -119,7 +119,7 @@ jobs:
       version: ${{ steps.collect.outputs.version }}
       sha256: ${{ steps.collect.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Select preinstalled Node.js
@@ -163,9 +163,9 @@ jobs:
           WEB_PATH: ${{ inputs.web-build-path }}
         run: |
           if [ "$DEPLOY" = true ]; then
-            if [[ "$APPROVED" != true || "$SNAPSHOT" != true || "$EVENT" != workflow_dispatch ||
+            if [[ "$APPROVED" != true || "$SNAPSHOT" != true || ("$EVENT" != workflow_dispatch && "$EVENT" != push) ||
                   "$REF" != "refs/heads/$BRANCH" || ! "$PORT" =~ ^[1-9][0-9]{0,4}$ || "$PORT" -gt 65535 ]]; then
-              echo 'Snapshot publication requires approval, manual dispatch on the release branch and a valid SSH port.' >&2
+              echo 'Snapshot publication requires approval, a push or manual dispatch on the release branch and a valid SSH port.' >&2
               exit 1
             fi
             if [[ "$PLAIN" != true && "$PORTAL" != true ]]; then
@@ -216,7 +216,7 @@ jobs:
           const destination = path.join(path.dirname(process.env.MANIFEST_PATH), process.env.WEB_PATH);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${destination}\n`);
           NODE
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         if: inputs.web-artifact-name != ''
         with:
           name: ${{ inputs.web-artifact-name }}
@@ -262,7 +262,7 @@ jobs:
           echo
           "name=${RESOURCE_NAME}-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: ${{ steps.artifact-name.outputs.name }}
           path: ${{ steps.collect.outputs.artifact-directory }}
@@ -302,7 +302,7 @@ jobs:
     name: Process verified ZIP through Cfx
     needs: [package, snapshot-preflight]
     if:
-      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref_type == 'branch' && !inputs['plain-snapshot'] && needs.package.result == 'success' &&
       (needs.snapshot-preflight.result == 'success' ||
       (!inputs.deploy && needs.snapshot-preflight.result == 'skipped')) && inputs['deploy-enabled']
@@ -322,7 +322,7 @@ jobs:
             echo 'Missing required upload secret: FORUM_COOKIE' >&2
             exit 1
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           name: ${{ needs.package.outputs.artifact-name }}
           path: cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/
@@ -361,7 +361,7 @@ jobs:
           test -f "$PROCESSED_ZIP"
           mkdir -p "$RUNNER_TEMP/cfx-processed"
           cp -- "$PROCESSED_ZIP" "$RUNNER_TEMP/cfx-processed/resource.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: inputs.snapshot-deploy
         with:
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
@@ -376,7 +376,7 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: cfx-processed
@@ -398,11 +398,11 @@ jobs:
     if: >-
       inputs['plain-snapshot'] && inputs.deploy && inputs['snapshot-deploy'] &&
       !inputs['deploy-enabled'] && github.ref_type == 'branch' &&
-      github.ref_name == inputs['deploy-branch'] && github.event_name == 'workflow_dispatch'
+      github.ref_name == inputs['deploy-branch'] && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           name: ${{ needs.package.outputs.artifact-name }}
           path: runtime
