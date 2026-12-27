@@ -230,7 +230,7 @@ jobs:
           sed -E -i "s/^(version '[0-9]+[.][0-9]+)'$/\\1.0'/" fxmanifest.lua
       - name: Set release version and verify existing web files
         id: prepare
-        uses: gulyassimone/cfx-portal-upload/package@ed8b2c293016809c8a067bdb5049a59059ac0a02
+        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
         with:
           operation: prepare
           resource-name: ${{ inputs.resource-name }}
@@ -245,7 +245,7 @@ jobs:
         run: bash --noprofile --norc -e -o pipefail -c "$PACKAGE_COMMAND"
       - name: Package runtime files or verify custom ZIP
         id: collect
-        uses: gulyassimone/cfx-portal-upload/package@ed8b2c293016809c8a067bdb5049a59059ac0a02
+        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
         with:
           operation:
             ${{ steps.packaging-inputs.outputs.mode == 'runtime' && 'package' ||
@@ -331,7 +331,7 @@ jobs:
           path: cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/
       - name: Verify downloaded ZIP identity and read version
         id: inspect
-        uses: gulyassimone/cfx-portal-upload/package@ed8b2c293016809c8a067bdb5049a59059ac0a02
+        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
         with:
           operation: inspect
           resource-name: ${{ inputs.resource-name }}
@@ -411,7 +411,7 @@ jobs:
           operation: download
           name: ${{ needs.package.outputs.artifact-name }}
           path: runtime
-      - uses: gulyassimone/cfx-portal-upload/package@ed8b2c293016809c8a067bdb5049a59059ac0a02
+      - uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
         with:
           operation: inspect
           resource-name: ${{ inputs.resource-name }}
