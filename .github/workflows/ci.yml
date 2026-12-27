@@ -14,7 +14,8 @@ permissions:
 jobs:
   test-typescript:
     name: "Test / TypeScript / Suite"
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, cfx-public]
 
     steps:
       - name: Checkout
@@ -46,7 +47,7 @@ jobs:
 
   cfx-portal-upload:
     name: "Test / Action / Integration"
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, cfx-public]
     if: github.event_name == 'push'
 
     steps:

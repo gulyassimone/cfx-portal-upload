@@ -12,7 +12,7 @@ on:
       runners:
         description: JSON runner label array
         type: string
-        default: '["ubuntu-latest"]'
+        default: '["self-hosted","Linux","X64","cfx-ci"]'
       node-version:
         type: string
         default: '22'

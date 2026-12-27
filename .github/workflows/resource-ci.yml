@@ -10,7 +10,7 @@ name: Reusable FiveM resource CI
         description: JSON array of GitHub runner labels
         required: false
         type: string
-        default: '["ubuntu-latest"]'
+        default: '["self-hosted","Linux","X64","cfx-ci"]'
       web-build-path:
         description: Build output to upload; empty for resources without a web build
         required: false
