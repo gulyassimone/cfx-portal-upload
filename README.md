@@ -85,7 +85,7 @@ on:
 
 jobs:
   upload:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, cfx-ci]
     steps:
       - uses: actions/checkout@v4
 
@@ -349,7 +349,7 @@ on:
 
 jobs:
   refresh:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, cfx-ci]
     steps:
       - name: Keep cookie alive
         uses: luman-studio/cfx-portal-upload@main
