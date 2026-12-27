@@ -103,11 +103,18 @@ export function manifestReferences(manifest: string): string[] {
         // Base-game mounts are runtime references, never local archive paths.
         if (/^x64[a-z]:\//i.test(args[1])) continue
         const audioSuffix: Record<string, string> = {
-          AUDIO_GAMEDATA: '151', AUDIO_SOUNDDATA: '54', AUDIO_DYNAMIXDATA: '15',
-          AUDIO_SYNTHDATA: '10', AUDIO_SPEECHDATA: '4'
+          AUDIO_GAMEDATA: '151',
+          AUDIO_SOUNDDATA: '54',
+          AUDIO_DYNAMIXDATA: '15',
+          AUDIO_SYNTHDATA: '10',
+          AUDIO_SPEECHDATA: '4'
         }
         const suffix = audioSuffix[args[0]]
-        references.push(suffix && args[1].endsWith('.dat') ? `${args[1]}${suffix}.rel` : args[1])
+        references.push(
+          suffix && args[1].endsWith('.dat')
+            ? `${args[1]}${suffix}.rel`
+            : args[1]
+        )
       } else if (FILE_DIRECTIVES.has(invocation.name)) {
         if (invocation.args.length !== 1)
           throw new Error(`Unexpected arguments for ${invocation.name}`)
@@ -193,9 +200,13 @@ export function selectRuntimeFiles(root: string, webPath = ''): string[] {
       )
     matches.forEach(file => selected.add(file))
   }
-  // FiveM streams assets from this conventional directory without individual declarations.
+  // FiveM streams game assets from this directory. Preview images are not streamable;
+  // explicitly declared images were already selected above.
   available
-    .filter(file => file.startsWith('stream/'))
+    .filter(
+      file =>
+        file.startsWith('stream/') && !/\.(png|jpe?g|gif|webp)$/i.test(file)
+    )
     .forEach(file => selected.add(file))
   for (const sql of ['install/schema.sql', 'install/seed.sql']) {
     if (files.includes(sql)) selected.add(sql)

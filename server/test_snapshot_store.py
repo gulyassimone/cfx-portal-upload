@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import zipfile
 
-from snapshot_store import STATE, apply_overlays, publish
+from snapshot_store import STATE, apply_overlays, preflight, publish
 
 
 class SnapshotTests(unittest.TestCase):
@@ -27,6 +27,18 @@ class SnapshotTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_preflight_requires_permissions_inventory_and_safe_destination(self):
+        with self.assertRaises(ValueError):
+            preflight(self.config, "alpha")
+        (self.store / "overlays").mkdir()
+        (self.store / ".sync-lock").touch()
+        self.assertTrue(preflight(self.config, "alpha")["ready"])
+        with self.assertRaises(ValueError):
+            preflight(self.config, "unknown")
+        (self.old / "[modules]").symlink_to(self.old / "[core]")
+        with self.assertRaises(ValueError):
+            preflight(self.config, "alpha")
 
     def request(self, resource="alpha", text="new", entries=None):
         content = io.BytesIO()

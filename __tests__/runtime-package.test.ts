@@ -208,7 +208,9 @@ test('packages virtual audio metadata and leaves base-game mounts external', () 
   write('audio/test.dat151.rel')
   write('stream/shell.ytyp')
   expect(selectRuntimeFiles(root)).toEqual([
-    'audio/test.dat151.rel', 'fxmanifest.lua', 'stream/shell.ytyp'
+    'audio/test.dat151.rel',
+    'fxmanifest.lua',
+    'stream/shell.ytyp'
   ])
 })
 
@@ -216,6 +218,31 @@ test('accepts a safe dotted resource directory while retaining path traversal gu
   manifest("server_script 'server.lua'")
   write('server.lua', 'return true')
   const packaged = await createRuntimePackage(root, 'nv_sit_on_every_chair-1.1')
-  expect(packaged.result.files).toContain('nv_sit_on_every_chair-1.1/server.lua')
+  expect(packaged.result.files).toContain(
+    'nv_sit_on_every_chair-1.1/server.lua'
+  )
   await expect(createRuntimePackage(root, '../escape')).rejects.toThrow()
+})
+
+test('implicit streaming omits preview images but preserves declared images and game assets', () => {
+  manifest("files {'stream/ui/declared.png'}")
+  for (const file of [
+    'stream/preview.png',
+    'stream/preview.JPG',
+    'stream/preview.jpeg',
+    'stream/preview.gif',
+    'stream/preview.webp',
+    'stream/ui/declared.png',
+    'stream/anim.ycd',
+    'stream/prop.ydr',
+    'stream/texture.ytd'
+  ])
+    write(file)
+  expect(selectRuntimeFiles(root)).toEqual([
+    'fxmanifest.lua',
+    'stream/anim.ycd',
+    'stream/prop.ydr',
+    'stream/texture.ytd',
+    'stream/ui/declared.png'
+  ])
 })

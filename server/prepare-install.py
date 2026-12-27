@@ -37,7 +37,7 @@ def main():
         raise ValueError("Ambiguous resource name")
     args.output.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).parent
-    for filename in ["snapshot_store.py", "cfx-resource-publish", "install.sh"]:
+    for filename in ["snapshot_store.py", "cfx-resource-publish", "cfx-resource-remove", "install.sh"]:
         shutil.copyfile(root / filename, args.output / filename)
     (args.output / "fivem-resource-sync").write_text(updated)
     (args.output / "expected-sync.sha256").write_text(hashlib.sha256(args.existing_sync.read_bytes()).hexdigest() + "\n")

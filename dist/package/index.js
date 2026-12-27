@@ -34132,9 +34132,10 @@ function selectRuntimeFiles(root, webPath = '') {
             throw new Error(`Manifest reference has no allowed runtime files: ${reference}`);
         matches.forEach(file => selected.add(file));
     }
-    // FiveM streams assets from this conventional directory without individual declarations.
+    // FiveM streams game assets from this directory. Preview images are not streamable;
+    // explicitly declared images were already selected above.
     available
-        .filter(file => file.startsWith('stream/'))
+        .filter(file => file.startsWith('stream/') && !/\.(png|jpe?g|gif|webp)$/i.test(file))
         .forEach(file => selected.add(file));
     for (const sql of ['install/schema.sql', 'install/seed.sql']) {
         if (files.includes(sql))

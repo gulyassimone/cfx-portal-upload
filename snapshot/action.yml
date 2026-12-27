@@ -21,13 +21,17 @@ inputs:
     description: Resource name allowed by server configuration
   operation:
     default: preflight
-    description: preflight, publish or rollback
+    description: preflight, publish, rollback, remove-preview, remove or retire (fresh preview followed by removal)
   zip-path:
     description: CFX-processed archive
   sha256:
     description: Expected processed archive checksum
   rollback-id:
     description: Active resource deployment to restore
+  expected-release:
+    description: Current release identifier from removal preview
+  confirm-resource:
+    description: Exact resource name confirmed for removal
 outputs:
   deployment:
     description: Snapshot publication identifier
@@ -47,5 +51,7 @@ runs:
         DEPLOY_OPERATION: ${{ inputs.operation }}
         DEPLOY_ZIP: ${{ inputs.zip-path }}
         DEPLOY_ZIP_SHA256: ${{ inputs.sha256 }}
+        DEPLOY_EXPECTED_RELEASE: ${{ inputs.expected-release }}
+        DEPLOY_CONFIRM_RESOURCE: ${{ inputs.confirm-resource }}
         DEPLOY_ROLLBACK_ID: ${{ inputs.rollback-id }}
       run: python3 "$GITHUB_ACTION_PATH/../script/deploy-snapshot.py"

@@ -30,6 +30,11 @@ see [Shared resource release](docs/resource-release.md) and the
 [garage release caller](examples/garage-release.yml). Existing `ci.yml` files
 remain unchanged. Web-less resources can omit the web artifact inputs.
 
+## Resource removal
+
+For the operator-only preview/removal CLI and rollback instructions, see
+[Remove a resource from game-01](docs/resource-removal.md).
+
 ## Quick Start
 
 ### 1. Choose an Asset Name

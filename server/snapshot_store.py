@@ -51,6 +51,30 @@ def current_release(store):
     return release
 
 
+def preflight(config, resource):
+    resource = name(resource)
+    if resource not in config["resources"]:
+        raise ValueError("Resource is not allowed")
+    group = relative(config["resources"][resource])
+    store = Path(config["store"]).resolve(strict=True)
+    release = current_release(store)
+    for path in (store, store / "releases", store / "overlays"):
+        if path.is_symlink() or not path.is_dir() or not os.access(path, os.W_OK | os.X_OK, effective_ids=True):
+            raise ValueError("Publisher directory permissions are not ready")
+    lock = store / ".sync-lock"
+    if lock.is_symlink() or not lock.is_file() or not os.access(lock, os.W_OK, effective_ids=True):
+        raise ValueError("Shared synchronizer lock is not writable")
+    inbox = Path(config["inbox"])
+    if inbox.is_symlink() or not inbox.is_dir() or not os.access(inbox, os.R_OK | os.X_OK, effective_ids=True):
+        raise ValueError("Publisher cannot read the upload inbox")
+    destination = release / group / resource
+    for parent in (destination, *destination.parents):
+        if parent == release:
+            break
+        if parent.is_symlink() or parent.exists() and not parent.is_dir():
+            raise ValueError("Unsafe configured destination")
+    return {"ready": True, "resource": resource, "group": group}
+
 def checked_tree(root):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Overlay root must be a regular directory")
@@ -106,6 +130,13 @@ def apply_overlays(stage, store, old):
         if not isinstance(identifier, str) or not identifier.isdigit():
             raise ValueError("Invalid overlay identifier")
         source = store / "overlays" / identifier / "resource"
+        if "deleted" in entry and type(entry["deleted"]) is not bool:
+            raise ValueError("Invalid deletion marker")
+        if entry.get("deleted", False):
+            if source.exists() or source.is_symlink():
+                raise ValueError("Deleted overlay unexpectedly contains a resource")
+            replace_tree(stage, f"{group}/{resource}", None)
+            continue
         if source.is_symlink() or not source.is_dir():
             raise ValueError("Missing immutable overlay")
         replace_tree(stage, f"{group}/{resource}", source)
@@ -166,15 +197,67 @@ def switch(store, stage, identifier):
         os.close(descriptor)
 
 
+def removal_target(config, resource, release):
+    """Resolve one allowlisted target without following resource-path symlinks."""
+    name(resource)
+    if resource not in config["resources"]:
+        raise ValueError("Resource is not allowed by the server configuration")
+    group = relative(config["resources"][resource])
+    target = release / group / resource
+    for parent in [target, *target.parents]:
+        if parent == release:
+            break
+        if parent.is_symlink():
+            raise ValueError("Symlink in resource destination")
+    if target.exists():
+        checked_tree(target)
+    return group, target
+
+
+def plan_removal(config, resource):
+    """Read the current removal target; never create a lock, backup, or snapshot."""
+    store = Path(config["store"]).resolve(strict=True)
+    release = current_release(store)
+    group, target = removal_target(config, resource, release)
+    return {"resource": resource, "path": f"{group}/{resource}",
+            "release": release.name, "exists": target.exists(), "operation": "remove-preview"}
+
+
+def remove_resource(config, resource, *, expected_release, confirmation):
+    """Operator-only removal with exact confirmation and a locked snapshot precondition."""
+    if confirmation != resource:
+        raise ValueError("Confirm the exact resource name")
+    if not isinstance(expected_release, str) or not expected_release.isdigit():
+        raise ValueError("Expected the release identifier from a fresh preview")
+    return _change(config, {"operation": "remove", "resource": resource,
+                            "expectedRelease": expected_release})
+
+
 def publish(config, request):
-    """Publish or restore one resource without affecting unrelated resources."""
+    """Restricted entry point; remote deletion needs a separate server allowlist."""
+    if request.get("operation") in ("remove-preview", "remove"):
+        resource = name(request.get("resource"))
+        allowed = config.get("removableResources", [])
+        if not isinstance(allowed, list) or resource not in allowed:
+            raise ValueError("Remote resource removal is not enabled")
+        if request["operation"] == "remove-preview":
+            return plan_removal(config, resource)
+        return remove_resource(config, resource, expected_release=request.get("expectedRelease"),
+                               confirmation=request.get("confirmation"))
+    if request.get("operation") not in ("publish", "rollback"):
+        raise ValueError("Unsupported operation")
+    return _change(config, request)
+
+
+def _change(config, request):
+    """Publish, restore, or remove one resource without changing unrelated resources."""
     resource = name(request["resource"])
     if resource not in config["resources"]:
         raise ValueError("Resource is not allowed by the server configuration")
     group = relative(config["resources"][resource])
     store = Path(config["store"]).resolve(strict=True)
     operation = request.get("operation")
-    if operation not in ("publish", "rollback"):
+    if operation not in ("publish", "rollback", "remove"):
         raise ValueError("Unsupported operation")
     data = None
     if operation == "publish":
@@ -198,6 +281,12 @@ def publish(config, request):
             raise ValueError("Upload integrity check failed")
     with locked(store):
         old = current_release(store)
+        if operation == "remove":
+            if request["expectedRelease"] != old.name:
+                raise ValueError("Active release changed; preview the removal again")
+            _, target = removal_target(config, resource, old)
+            if not target.exists():
+                raise ValueError("Resource is already absent; nothing was removed")
         overlays = state(old)
         identifier = str(time.time_ns())
         overlay = store / "overlays" / identifier
@@ -215,7 +304,7 @@ def publish(config, request):
                 with tempfile.TemporaryDirectory(dir=overlay) as temporary:
                     tree = unpack(data, resource, Path(temporary), config.get("maxExpandedBytes", 1024 * 1024 * 1024))
                     tree.rename(overlay / "resource")
-            else:
+            elif operation == "rollback":
                 expected = request.get("deployment")
                 if not prior_entry or expected != prior_entry["id"] or not isinstance(expected, str) or not expected.isdigit():
                     raise ValueError("Rollback target is no longer the active resource deployment")
@@ -230,6 +319,9 @@ def publish(config, request):
             entry = {"id": identifier, "group": group}
             if (overlay / "resource").exists():
                 overlays[resource] = entry
+            elif operation == "remove" or (
+                    operation == "rollback" and (prior.get("previousEntry") or {}).get("deleted") is True):
+                overlays[resource] = {**entry, "deleted": True}
             else:
                 overlays.pop(resource, None)
             with tempfile.TemporaryDirectory(dir=store, prefix=".cfx-stage-") as temporary:

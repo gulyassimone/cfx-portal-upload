@@ -18,6 +18,19 @@ def run(command, *, data=None):
     return result.stdout
 
 
+def retire_resource(send, resource):
+    """Prepare immediately before removal; never retry a stale snapshot."""
+    preview = send({"operation": "remove-preview", "resource": resource})
+    if (preview.get("resource") != resource or preview.get("operation") != "remove-preview"
+            or not isinstance(preview.get("release"), str) or not preview["release"].isdigit()
+            or type(preview.get("exists")) is not bool):
+        raise ValueError("Invalid removal preview")
+    if not preview["exists"]:
+        return preview
+    return send({"operation": "remove", "resource": resource,
+                 "expectedRelease": preview["release"], "confirmation": resource})
+
+
 def main():
     host = os.environ["DEPLOY_HOST"]
     user = os.environ["DEPLOY_USER"]
@@ -41,7 +54,13 @@ def main():
         request.update(archive=uuid.uuid4().hex + ".zip", sha256=digest)
     elif operation == "rollback":
         request["deployment"] = os.environ["DEPLOY_ROLLBACK_ID"]
-    elif operation != "preflight":
+    elif operation == "remove":
+        expected = os.environ.get("DEPLOY_EXPECTED_RELEASE", "")
+        confirmation = os.environ.get("DEPLOY_CONFIRM_RESOURCE", "")
+        if not expected.isdigit() or confirmation != resource:
+            raise ValueError("Removal requires a preview release and exact resource confirmation")
+        request.update(expectedRelease=expected, confirmation=confirmation)
+    elif operation not in ("preflight", "remove-preview", "retire"):
         raise ValueError("Invalid snapshot operation")
     with tempfile.TemporaryDirectory(prefix="cfx-ssh-") as temporary:
         directory = Path(temporary)
@@ -77,11 +96,16 @@ def main():
                     raise ValueError("Unsafe local archive path")
                 run(sftp, data=f'put "{source}" "{remote}"\nchmod 0640 "{remote}"\n'.encode())
                 uploaded = True
-            output = run(["ssh", *options, "-p", port, target,
-                          "sudo -n -u fivem-resource-sync /usr/local/bin/cfx-resource-publish"],
-                         data=json.dumps(request).encode())
-            receipt = json.loads(output)
+            def send(payload):
+                output = run(["ssh", *options, "-p", port, target,
+                              "sudo -n -u fivem-resource-sync /usr/local/bin/cfx-resource-publish"],
+                             data=json.dumps(payload).encode())
+                return json.loads(output)
+            receipt = retire_resource(send, resource) if operation == "retire" else send(request)
             print(json.dumps(receipt))
+            if os.environ.get("GITHUB_STEP_SUMMARY") and operation in ("remove-preview", "remove", "retire"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                    summary.write("Resource removal receipt\n\n```json\n" + json.dumps(receipt, indent=2) + "\n```\n")
             if os.environ.get("GITHUB_OUTPUT") and receipt.get("deployment"):
                 with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
                     outputs.write(f"deployment={receipt['deployment']}\n")

@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Preview or remove one allowlisted resource on the game server."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, '/usr/local/lib/cfx-deploy')
+from snapshot_store import plan_removal, remove_resource
+
+CONFIG = Path('/etc/cfx-resource-deploy.json')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--resource', required=True, help='Exact server resource name')
+    parser.add_argument('--apply', action='store_true', help='Apply the reviewed removal')
+    parser.add_argument('--confirm', help='Repeat the exact resource name')
+    parser.add_argument('--expected-release', help='Release identifier returned by the preview')
+    args = parser.parse_args(argv)
+    if args.apply:
+        if args.confirm != args.resource or not args.expected_release:
+            parser.error('--apply requires --confirm RESOURCE and --expected-release ID from the preview')
+    elif args.confirm or args.expected_release:
+        parser.error('--confirm and --expected-release require --apply')
+    config = json.loads(CONFIG.read_text())
+    if args.apply:
+        result = remove_resource(config, args.resource, expected_release=args.expected_release,
+                                 confirmation=args.confirm)
+    else:
+        result = plan_removal(config, args.resource)
+    print(json.dumps(result, sort_keys=True))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit(f'Resource removal failed: {error}') from None

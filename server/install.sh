@@ -9,11 +9,12 @@ id fivem-resource-sync >/dev/null
 expected="$(cat expected-sync.sha256)"
 actual="$(sha256sum /usr/local/bin/fivem-resource-sync | cut -d' ' -f1)"
 test "$expected" = "$actual" || { echo 'Synchronizer changed; rebuild the install plan' >&2; exit 1; }
-python3 -m py_compile snapshot_store.py cfx-resource-publish fivem-resource-sync
+python3 -m py_compile snapshot_store.py cfx-resource-publish cfx-resource-remove fivem-resource-sync
 python3 -m json.tool config.json >/dev/null
 install -d -o root -g root -m 755 /usr/local/lib/cfx-deploy
 install -o root -g root -m 644 snapshot_store.py /usr/local/lib/cfx-deploy/snapshot_store.py
 install -o root -g root -m 755 cfx-resource-publish /usr/local/bin/cfx-resource-publish
+install -o root -g root -m 755 cfx-resource-remove /usr/local/bin/cfx-resource-remove
 install -o root -g root -m 644 config.json /etc/cfx-resource-deploy.json
 install -d -o "$uploader" -g fivem-resource-sync -m 2750 /var/lib/cfx-deploy/inbox
 sudoers="$(mktemp /etc/sudoers.d/.cfx-deploy.XXXXXXXX)"
