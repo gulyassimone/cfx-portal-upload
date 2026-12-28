@@ -11,6 +11,68 @@ from snapshot_store import STATE, apply_overlays, preflight, publish
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_direct_volume_rejects_external_links_and_reinitialization(self):
+        import snapshot_store as ss
+        seed = self.store / "seed"
+        seed.mkdir()
+        link = self.old / "[core]/link"
+        link.symlink_to(self.old / ".complete")
+        with self.assertRaises(ValueError):
+            ss.initialize_live(self.store, seed)
+        link.unlink()
+        link.symlink_to("keep.txt")
+        ss.initialize_live(self.store, seed)
+        self.assertFalse((self.store / "live/[core]/link").is_symlink())
+        with self.assertRaises(ValueError):
+            ss.initialize_live(self.store, seed)
+
+    def test_direct_recover_interrupted_deletion(self):
+        import snapshot_store as ss
+        seed = self.store / "seed"
+        seed.mkdir()
+        ss.initialize_live(self.store, seed)
+        folder = self.store / "live/[core]"
+        journal = self.store / ".live-swap"
+        journal.mkdir()
+        (journal / "plan").write_text(json.dumps({"release":"2", "paths":[["[core]", folder.stat().st_ino]]}))
+        folder.rename(journal / "0")
+        ss.recover_live(self.store)
+        self.assertEqual((folder / "keep.txt").read_text(), "base")
+        self.assertFalse(journal.exists())
+
+    def test_direct_volume_publish_and_rollback(self):
+        import snapshot_store as ss
+        seed = self.store / "seed"
+        (seed / "[system]").mkdir(parents=True)
+        (seed / "[system]/base").write_text("default")
+        ss.initialize_live(self.store, seed)
+        live = self.store / "live"
+        inode = live.stat().st_ino
+        data = live / "[modules]/[systems]/alpha/data.txt"
+        publish(self.config, self.request())
+        second = publish(self.config, self.request(text="second"))
+        self.assertEqual(data.read_text(), "second")
+        self.assertEqual(data.resolve(), data)
+        publish(self.config, {"operation":"rollback", "resource":"alpha", "deployment":second["deployment"]})
+        self.assertEqual(data.read_text(), "new")
+        self.assertTrue(data.samefile(self.store / "current" / data.relative_to(live)))
+        self.assertEqual(live.stat().st_ino, inode)
+        self.assertEqual((live / "[system]/base").read_text(), "default")
+        self.assertTrue((live / "ElectronAC").is_dir())
+
+    def test_live_pointer_failure_restores_resource(self):
+        import snapshot_store as ss
+        from unittest.mock import patch
+        seed = self.store / "seed"
+        seed.mkdir()
+        ss.initialize_live(self.store, seed)
+        publish(self.config, self.request())
+        old = ss.current_release(self.store)
+        with patch.object(ss.os, "replace", side_effect=OSError("pointer failed")), self.assertRaises(OSError):
+            publish(self.config, self.request(text="bad"))
+        self.assertEqual(ss.current_release(self.store), old)
+        self.assertEqual((self.store / "live/[modules]/[systems]/alpha/data.txt").read_text(), "new")
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.store = Path(self.temporary.name)

@@ -181,7 +181,142 @@ def unpack(data, resource, dest, max_bytes=1024 * 1024 * 1024):
     return root
 
 
-def switch(store, stage, identifier):
+def live_copy(source, target, *, seed=False):
+    """Materialize internal file links (npm .bin), never traverse directory links."""
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError("Invalid live group")
+    def copy(src, dst):
+        path = Path(src)
+        if path.is_symlink():
+            path = path.resolve(strict=True)
+            if not path.is_relative_to(source):
+                raise ValueError("Link outside resource")
+        if not path.is_file():
+            raise ValueError("Expected regular resource file")
+        (shutil.copy2 if seed else os.link)(path, dst)
+
+    def validate(folder, entries):
+        for item in entries:
+            path = Path(folder) / item
+            if path.is_symlink() and path.is_dir():
+                raise ValueError("Directory links are not allowed")
+        return []
+
+    shutil.copytree(source, target, copy_function=copy, ignore=validate)
+
+
+def initialize_live(store, seed):
+    with locked(store), tempfile.TemporaryDirectory(dir=store) as tmp:
+        live = store / "live"
+        if live.exists() or live.is_symlink():
+            raise ValueError("Never replace the mounted root")
+        stage = Path(tmp) / "tree"
+        stage.mkdir(mode=0o755)
+        release = current_release(store)
+        for group in release.iterdir():
+            if group.name.startswith("["):
+                live_copy(group, stage / group.name)
+        for group in seed.iterdir():
+            if group.name.startswith("[") and not (stage / group.name).exists():
+                live_copy(group, stage / group.name, seed=True)
+        (stage / "ElectronAC").mkdir()
+        os.link(release / ".complete", stage / ".complete")
+        stage.rename(live)
+
+
+def exchange(a, b):
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    # Linux renameat2(AT_FDCWD, ..., AT_FDCWD, ..., RENAME_EXCHANGE)
+    if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def live_path(store, key):
+    path = store / "live"
+    if key != ".complete" and not relative(key).startswith("["):
+        raise ValueError("Unexpected live destination")
+    for part in key.split("/"):
+        path = path / part
+        if path.is_symlink():
+            raise ValueError("Link in live path")
+    return path
+
+
+def swap_slot(target, slot):
+    if target.exists() and slot.exists():
+        exchange(target, slot)
+    elif slot.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        slot.rename(target)
+    elif target.exists():
+        target.rename(slot)
+
+
+def recover_live(store):
+    """Under both locks, undo interrupted swaps unless current already committed."""
+    journal = store / ".live-swap"
+    if journal.is_symlink():
+        raise ValueError("Invalid live journal")
+    if not journal.exists():
+        return
+    plan = json.loads((journal / "plan").read_text())
+    if current_release(store).name != plan["release"]:
+        for index, (key, before) in reversed(list(enumerate(plan["paths"]))):
+            target = live_path(store, key)
+            if (target.stat().st_ino if target.exists() else None) != before:
+                swap_slot(target, journal / str(index))
+    garbage = store / (".live-retired-" + str(time.time_ns()))
+    journal.rename(garbage)
+    shutil.rmtree(garbage, ignore_errors=True)
+
+
+def activate(store, release, paths):
+    """The synchronizer and publisher hold .sync-lock and the directory lock."""
+    live = store / "live"
+    pending = store / ".cfx-next"
+    pending.unlink(missing_ok=True)
+    pending.symlink_to(release.relative_to(store))
+    if live.is_symlink():
+        raise ValueError("Cannot publish to a linked root")
+    if not live.exists():
+        os.replace(pending, store / "current")
+        return
+    recover_live(store)
+    if not (live / ".complete").samefile(current_release(store) / ".complete"):
+        raise ValueError("Live volume is out of sync")
+    journal = store / ".live-swap"
+    entries = []
+    with tempfile.TemporaryDirectory(dir=store) as tmp:
+        stage = Path(tmp) / "swap"
+        stage.mkdir()
+        for key in [*paths, ".complete"]:
+            target = live_path(store, key)
+            slot = stage / str(len(entries))
+            source = release / key
+            if key == ".complete":
+                os.link(source, slot)
+            elif source.exists():
+                live_copy(source, slot)
+            entries.append((key, target.stat().st_ino if target.exists() else None))
+        (stage / "plan").write_text(json.dumps(dict(release=release.name, paths=entries)))
+        stage.rename(journal)
+    try:
+        for index, (key, _) in enumerate(entries):
+            swap_slot(live_path(store, key), journal / str(index))
+        os.replace(pending, store / "current")
+    except BaseException:
+        recover_live(store)
+        raise
+    # A committed release must never lose its overlay because cleanup failed.
+    try:
+        recover_live(store)
+    except OSError:
+        pass
+
+
+def switch(store, stage, identifier, key):
     (stage / ".complete").unlink(missing_ok=True)
     (stage / ".complete").touch(mode=0o644)
     release = store / "releases" / identifier
@@ -189,10 +324,7 @@ def switch(store, stage, identifier):
     descriptor = os.open(store, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        pending = store / ".cfx-next"
-        pending.unlink(missing_ok=True)
-        pending.symlink_to(release.relative_to(store))
-        os.replace(pending, store / "current")
+        activate(store, release, [key])
     finally:
         os.close(descriptor)
 
@@ -329,7 +461,7 @@ def _change(config, request):
                 shutil.copytree(old, stage, copy_function=os.link, symlinks=True)
                 replace_tree(stage, f"{group}/{resource}", overlay / "resource" if (overlay / "resource").exists() else None)
                 write_state(stage, overlays)
-                switch(store, stage, identifier)
+                switch(store, stage, identifier, f"{group}/{resource}")
             return {"deployment": identifier, "previousRelease": old.name, "resource": resource,
                     "operation": operation, "restartRequired": True}
         except Exception:
