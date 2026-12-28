@@ -246,3 +246,43 @@ test('implicit streaming omits preview images but preserves declared images and 
     'stream/ui/declared.png'
   ])
 })
+
+test('ships provider modules and dynamic server data without changing client declarations', () => {
+  manifest(
+    "server_script 'main.lua'\nescrow_ignore {'server/durable_queue.lua'}"
+  )
+  write('main.lua', "require('modules.bridge.server')")
+  write('server/durable_queue.lua')
+  write('modules/bridge/server.lua')
+  write('server/config/bank_locations.json')
+  write('tests/server/test.lua')
+  write('server/.env')
+  write('server/secrets.json')
+  expect(selectRuntimeFiles(root)).toEqual([
+    'fxmanifest.lua',
+    'main.lua',
+    'modules/bridge/server.lua',
+    'server/config/bank_locations.json',
+    'server/durable_queue.lua'
+  ])
+})
+
+test('rejects a missing literal local data dependency', () => {
+  manifest("server_script 'main.lua'")
+  write(
+    'main.lua',
+    "LoadResourceFile(GetCurrentResourceName(), 'server/config/bank_locations.json')"
+  )
+  expect(() => selectRuntimeFiles(root)).toThrow(
+    'server/config/bank_locations.json'
+  )
+})
+
+test('follows a literal module outside standard folders and rejects missing server modules', () => {
+  manifest("server_script 'main.lua'")
+  write('main.lua', "require 'custom.nested.loader'")
+  write('custom/nested/loader.lua', "require('server.required')")
+  expect(() => selectRuntimeFiles(root)).toThrow('server.required')
+  write('server/required.lua')
+  expect(selectRuntimeFiles(root)).toContain('custom/nested/loader.lua')
+})

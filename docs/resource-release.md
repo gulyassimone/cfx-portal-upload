@@ -33,11 +33,14 @@ Node.js implementation parses `fxmanifest.lua` and:
   package manifests/lockfiles, `.env` files, source maps and input archives;
 - rejects unresolved references, unsafe paths, symlinks and non-regular files.
 
-The file selection is generic: it does not contain garage-specific paths or SQL
-names beyond the two agreed conventional install files. Resource names only
-control the archive root and filenames. A script's runtime `require()` calls or
-web imports are not recursively analyzed: include those files via manifest
-entries. `escrow_ignore` controls encryption, not file inclusion.
+The archive also includes Lua and JSON in standard runtime directories,
+including server, modules, shared, bridge, config and data. Local literal Lua
+imports and local LoadResourceFile calls with literal JSON or Lua paths are
+followed recursively. Use explicit packaging for computed paths outside these
+directories. Keep private credentials in server configuration outside the tree.
+The packager leaves client declarations intact. The snapshot publisher checks
+literal external Lua imports against managed resources before activation.
+The OX inventory, doorlock and target releases retain the manifest version.
 
 The parser supports literal strings, list tables, long-bracket strings,
 comments, local string/list constants, and string concatenation. It does **not**

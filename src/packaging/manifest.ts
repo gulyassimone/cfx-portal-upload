@@ -200,6 +200,53 @@ export function selectRuntimeFiles(root: string, webPath = ''): string[] {
       )
     matches.forEach(file => selected.add(file))
   }
+  // Archive server modules without adding them to the client download list.
+  const allowed = new Set(
+    available.filter(
+      file =>
+        !/(^|\/)(?:\.|secrets?\.|credentials\.|[^/]+\.spec\.|[^/]+\.test\.)/i.test(
+          file
+        )
+    )
+  )
+  const runtimeDirectory =
+    /^(?:server|shared|modules|bridge|bridges|config|configs|data|lib|locales|common|sv|utils|framework|frameworks)\//
+  for (const file of allowed) {
+    if (
+      (runtimeDirectory.test(file) && /\.(lua|json)$/.test(file)) ||
+      /^(?:sv_[\w.-]+|sv|server|config|shared)\.lua$/.test(file)
+    ) {
+      selected.add(file)
+    }
+  }
+  // Set iteration also visits newly discovered transitive modules.
+  for (const file of selected) {
+    if (!file.endsWith('.lua')) continue
+    const code = fs.readFileSync(sourceFile(root, file), 'utf8')
+    const loads =
+      /\bLoadResourceFile\s*\(\s*GetCurrentResourceName\s*\(\s*\)\s*,\s*(['"])([^'"\r\n]+\.(?:json|lua))\1\s*\)/g
+    for (const match of code.matchAll(loads)) {
+      const target = match[2]
+      validateRelativePath(target)
+      if (!allowed.has(target))
+        throw new Error(
+          `Missing or excluded runtime dependency in ${file}: ${target}`
+        )
+      selected.add(target)
+    }
+    const imports = /(?:^|[=,( \t])require\s*\(?\s*(['"])([\w./-]+)\1/gm
+    for (const match of code.matchAll(imports)) {
+      const moduleName = match[2]
+      const base = moduleName.replace(/\./g, '/')
+      validateRelativePath(base)
+      const target = [base + '.lua', base + '/init.lua'].find(candidate =>
+        allowed.has(candidate)
+      )
+      if (target) selected.add(target)
+      else if (runtimeDirectory.test(base))
+        throw new Error(`Missing runtime module in ${file}: ${moduleName}`)
+    }
+  }
   // FiveM streams game assets from this directory. Preview images are not streamable;
   // explicitly declared images were already selected above.
   available

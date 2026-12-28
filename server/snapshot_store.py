@@ -365,6 +365,21 @@ def remove_resource(config, resource, *, expected_release, confirmation):
                             "expectedRelease": expected_release})
 
 
+def check_imports(tree, release, resources):
+    manifest = (tree / "fxmanifest.lua").read_text(encoding="utf-8-sig")
+    # Only literal imports of managed resources have a known deployment path.
+    for line in manifest.splitlines():
+        if line.lstrip().startswith("--"):
+            continue
+        for provider, file in re.findall(r"""['"]@([\w.-]+)/([^'"]+\.lua)['"]""", line):
+            if provider not in resources or "*" in file:
+                continue
+            root = release / relative(resources[provider]) / name(provider)
+            target = root / relative(file)
+            if not target.is_file() or not target.resolve().is_relative_to(root.resolve()):
+                raise ValueError(f"Missing resource import @{provider}/{file}")
+
+
 def publish(config, request):
     """Restricted entry point; remote deletion needs a separate server allowlist."""
     if request.get("operation") in ("remove-preview", "remove"):
@@ -435,6 +450,7 @@ def _change(config, request):
             if operation == "publish":
                 with tempfile.TemporaryDirectory(dir=overlay) as temporary:
                     tree = unpack(data, resource, Path(temporary), config.get("maxExpandedBytes", 1024 * 1024 * 1024))
+                    check_imports(tree, old, config["resources"])
                     tree.rename(overlay / "resource")
             elif operation == "rollback":
                 expected = request.get("deployment")

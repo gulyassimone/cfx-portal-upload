@@ -113,6 +113,17 @@ class SnapshotTests(unittest.TestCase):
         return {"operation": "publish", "resource": resource, "archive": filename,
                 "sha256": hashlib.sha256(data).hexdigest()}
 
+    def test_external_script_must_exist_before_activation(self):
+        manifest = "server_script '@beta/server/queue.lua'"
+        entries = {"alpha/fxmanifest.lua": manifest}
+        with self.assertRaisesRegex(ValueError, "beta/server/queue.lua"):
+            publish(self.config, self.request(entries=entries))
+        self.assertEqual((self.store / "current").resolve(), self.old)
+        provider = self.old / "[infra]/beta/server"
+        provider.mkdir(parents=True)
+        (provider / "queue.lua").write_text("return true")
+        publish(self.config, self.request(entries=entries))
+
     def test_publishes_new_snapshot_without_mutating_previous(self):
         first = publish(self.config, self.request())
         current = (self.store / "current").resolve()
