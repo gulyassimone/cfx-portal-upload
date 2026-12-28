@@ -1,3 +1,4 @@
+import { verifyReadableLua } from './packaging/inspect'
 import { getDeployPaths } from './deploy-config'
 import { logPortalRequest } from './portal-log'
 import * as core from '@actions/core'
@@ -436,6 +437,9 @@ export async function run(): Promise<void> {
           assetToDeployName,
           uploadedForDeployment
         )
+        const runtimeResource = core.getInput('verifyRuntimeResource')
+        if (runtimeResource)
+          await verifyReadableLua(zipPath, processedPath, runtimeResource)
         core.setOutput('processedZipPath', processedPath)
         core.setOutput(
           'processedZipSha256',

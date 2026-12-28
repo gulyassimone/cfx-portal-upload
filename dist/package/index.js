@@ -33808,13 +33808,15 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.inspectResourceZip = inspectResourceZip;
 exports.verifyWebFiles = verifyWebFiles;
+exports.verifyReadableLua = verifyReadableLua;
+const manifest_1 = __nccwpck_require__(5494);
 const fs_1 = __importDefault(__nccwpck_require__(9896));
 const crypto_1 = __nccwpck_require__(6982);
 const yauzl_1 = __importDefault(__nccwpck_require__(663));
 const release_version_1 = __nccwpck_require__(7519);
 const paths_1 = __nccwpck_require__(6211);
 /** Reads every file without extracting; rejects ambiguous roots, links and duplicate entries. */
-async function inspectResourceZip(zipPath, resourceName) {
+async function inspectResourceZip(zipPath, resourceName, readManifest) {
     (0, paths_1.validateResourceName)(resourceName);
     const result = await new Promise((resolve, reject) => {
         yauzl_1.default.open(zipPath, { lazyEntries: true, strictFileNames: true }, (error, zip) => {
@@ -33885,6 +33887,7 @@ async function inspectResourceZip(zipPath, resourceName) {
                 try {
                     if (manifest === undefined)
                         throw new Error(`Missing ${resourceName}/fxmanifest.lua in ZIP`);
+                    readManifest?.(manifest);
                     resolve({
                         version: (0, release_version_1.readReleaseVersion)(manifest),
                         files: Object.keys(hashes).sort(),
@@ -33912,6 +33915,23 @@ function verifyWebFiles(files, resourceName, webPath) {
         !files.some(file => file.startsWith(prefix) && file.endsWith('.js')) ||
         !files.some(file => file.startsWith(prefix) && file.endsWith('.css'))) {
         throw new Error(`Missing production index.html, JS or CSS in ${webPath}`);
+    }
+}
+/** Compare readable Lua byte-for-byte, including authored wildcard exclusions. */
+async function verifyReadableLua(source, processed, resource) {
+    let manifest = '';
+    const original = await inspectResourceZip(source, resource, text => {
+        manifest = text;
+    });
+    const paths = original.files.map(name => name.slice(resource.length + 1));
+    const required = (0, manifest_1.ignoredLua)(manifest, paths);
+    if (!required.size)
+        return;
+    const result = await inspectResourceZip(processed, resource);
+    for (const file of required) {
+        const key = resource + '/' + file;
+        if (original.hashes[key] !== result.hashes[key])
+            throw new Error('CFX changed or omitted readable Lua: ' + file);
     }
 }
 
@@ -33962,6 +33982,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.manifestReferences = manifestReferences;
 exports.selectRuntimeFiles = selectRuntimeFiles;
+exports.ignoredLua = ignoredLua;
 const fs_1 = __importDefault(__nccwpck_require__(9896));
 const path_1 = __importDefault(__nccwpck_require__(6928));
 const lua = __importStar(__nccwpck_require__(2548));
@@ -33982,7 +34003,7 @@ const FILE_DIRECTIVES = new Set([
     'after_level_meta'
 ]);
 /** Parse declarations without executing Lua or invoking anything from the resource. */
-function manifestReferences(manifest) {
+function manifestReferences(manifest, ignores) {
     // Lua strings contain bytes. Preserve UTF-8 filenames when parsing escape sequences.
     const ast = lua.parse(Buffer.from(manifest, 'utf8').toString('latin1'), {
         luaVersion: '5.3',
@@ -34039,7 +34060,11 @@ function manifestReferences(manifest) {
         }
         else if (statement.type === 'CallStatement') {
             const invocation = call(statement.expression);
-            if (invocation.name === 'data_file') {
+            if (invocation.name === 'escrow_ignore' && ignores) {
+                for (const arg of invocation.args)
+                    ignores.push(...[literal(arg)].flat());
+            }
+            else if (invocation.name === 'data_file') {
                 const args = invocation.args.map(literal);
                 if (args.length !== 2 ||
                     typeof args[0] !== 'string' ||
@@ -34103,7 +34128,7 @@ function forbidden(file, webPath) {
         /\.(map|zip|tar|gz|tgz|rar|7z)$/.test(base));
 }
 /** Manifest selection plus common runtime conventions; no directory-wide source copy. */
-function selectRuntimeFiles(root, webPath = '') {
+function selectRuntimeFiles(root, webPath = '', readable = new Set()) {
     if (webPath)
         (0, paths_1.validateRelativePath)(webPath);
     const manifest = (0, paths_1.sourceFile)(root, 'fxmanifest.lua');
@@ -34146,24 +34171,32 @@ function selectRuntimeFiles(root, webPath = '') {
         if (!file.endsWith('.lua'))
             continue;
         const code = fs_1.default.readFileSync((0, paths_1.sourceFile)(root, file), 'utf8');
-        const loads = /\bLoadResourceFile\s*\(\s*GetCurrentResourceName\s*\(\s*\)\s*,\s*(['"])([^'"\r\n]+\.(?:json|lua))\1\s*\)/g;
-        for (const match of code.matchAll(loads)) {
-            const target = match[2];
-            (0, paths_1.validateRelativePath)(target);
-            if (!allowed.has(target))
-                throw new Error(`Missing or excluded runtime dependency in ${file}: ${target}`);
-            selected.add(target);
-        }
-        const imports = /(?:^|[=,( \t])require\s*\(?\s*(['"])([\w./-]+)\1/gm;
-        for (const match of code.matchAll(imports)) {
-            const moduleName = match[2];
-            const base = moduleName.replace(/\./g, '/');
+        // Consume comments and string literals before looking for actual calls.
+        const calls = /--\[(=*)\[[\s\S]*?\]\1\]|--[^\r\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?<![\w.:])(?:(LoadResourceFile)\s*\(\s*(?:GetCurrentResourceName\s*\(\s*\)|cache\.resource)\s*,\s*|(?:require|lib\.(?:load|require))\s*\(?\s*)(['"])([\w./-]+)\4(?!\s*\.\.)/g;
+        for (const match of code.matchAll(calls)) {
+            const name = match[5];
+            if (!name)
+                continue;
+            if (match[3]) {
+                if (!/\.(lua|json)$/.test(name))
+                    continue;
+                (0, paths_1.validateRelativePath)(name);
+                if (!allowed.has(name))
+                    throw new Error(`Missing or excluded runtime dependency in ${file}: ${name}`);
+                selected.add(name);
+                if (name.endsWith('.lua'))
+                    readable.add(name);
+                continue;
+            }
+            const base = name.replace(/\./g, '/');
             (0, paths_1.validateRelativePath)(base);
             const target = [base + '.lua', base + '/init.lua'].find(candidate => allowed.has(candidate));
-            if (target)
+            if (target) {
                 selected.add(target);
+                readable.add(target);
+            }
             else if (runtimeDirectory.test(base))
-                throw new Error(`Missing runtime module in ${file}: ${moduleName}`);
+                throw new Error(`Missing runtime module in ${file}: ${name}`);
         }
     }
     // FiveM streams game assets from this directory. Preview images are not streamable;
@@ -34178,6 +34211,17 @@ function selectRuntimeFiles(root, webPath = '') {
     for (const file of selected)
         (0, paths_1.sourceFile)(root, file);
     return [...selected].sort();
+}
+function ignoredLua(manifest, files) {
+    const patterns = [];
+    manifestReferences(manifest, patterns);
+    return new Set(files.filter(file => file.endsWith('.lua') &&
+        patterns.some(pattern => (0, minimatch_1.minimatch)(file, pattern.replace(/(^|\/)\*\*(?=[^/])/g, '$1**/*'), {
+            nonegate: true,
+            nocomment: true,
+            noext: true,
+            nobrace: true
+        }))));
 }
 
 
@@ -34328,7 +34372,8 @@ async function inspectRuntimeTar(filename) {
 /** Build both archives in isolated staging and compare every archived file to its source. */
 async function createRuntimePackage(root, resource, webPath = '') {
     (0, paths_1.validateResourceName)(resource);
-    const files = (0, manifest_1.selectRuntimeFiles)(root, webPath);
+    const readable = new Set();
+    const files = (0, manifest_1.selectRuntimeFiles)(root, webPath, readable);
     (0, inspect_1.verifyWebFiles)(files.map(file => `${resource}/${file}`), resource, webPath);
     const directory = fs_1.default.mkdtempSync(path_1.default.join(process.env.RUNNER_TEMP || os_1.default.tmpdir(), `cfx-runtime-${resource}-`));
     const staging = path_1.default.join(directory, 'staging');
@@ -34344,6 +34389,21 @@ async function createRuntimePackage(root, resource, webPath = '') {
                 throw new Error(`Source changed while packaging: ${file}`);
             expected[`${resource}/${file}`] = before;
         }
+        const originals = { ...expected };
+        const manifestPath = path_1.default.join(staging, 'fxmanifest.lua');
+        const manifest = fs_1.default.readFileSync(manifestPath, 'utf8');
+        const ignored = (0, manifest_1.ignoredLua)(manifest, files);
+        for (const file of new Set([...ignored, ...readable])) {
+            const bytes = fs_1.default.readFileSync(path_1.default.join(staging, file));
+            if (bytes.subarray(0, 4).toString() === 'FXAP' || bytes.includes(0))
+                throw new Error('Expected readable Lua source: ' + file);
+        }
+        const additions = [...readable].filter(file => !ignored.has(file)).sort();
+        if (additions.length) {
+            const entries = additions.map(file => "  '" + file + "',").join('\n');
+            fs_1.default.appendFileSync(manifestPath, `\nescrow_ignore {\n${entries}\n}\n`);
+            expected[`${resource}/fxmanifest.lua`] = await hashFile(manifestPath);
+        }
         const zipPath = await (0, archive_1.writeResourceZip)(staging, path_1.default.join(directory, `${resource}-release.zip`), resource, files);
         const tarPath = path_1.default.join(directory, `${resource}.tar.gz`);
         await writeTar(staging, tarPath, resource, files);
@@ -34358,7 +34418,7 @@ async function createRuntimePackage(root, resource, webPath = '') {
         // Check the original files again, not only the staging copy.
         for (const file of files) {
             if ((await hashFile((0, paths_1.sourceFile)(root, file))) !==
-                expected[`${resource}/${file}`])
+                originals[`${resource}/${file}`])
                 throw new Error(`Source changed while packaging: ${file}`);
         }
         fs_1.default.rmSync(staging, { recursive: true, force: true });

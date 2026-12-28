@@ -1,3 +1,4 @@
+import { ignoredLua } from './manifest'
 import fs from 'fs'
 import { createHash } from 'crypto'
 import yauzl from 'yauzl'
@@ -14,7 +15,8 @@ export interface InspectedZip {
 /** Reads every file without extracting; rejects ambiguous roots, links and duplicate entries. */
 export async function inspectResourceZip(
   zipPath: string,
-  resourceName: string
+  resourceName: string,
+  readManifest?: (source: string) => void
 ): Promise<InspectedZip> {
   validateResourceName(resourceName)
   const result = await new Promise<Omit<InspectedZip, 'sha256'>>(
@@ -91,6 +93,7 @@ export async function inspectResourceZip(
             try {
               if (manifest === undefined)
                 throw new Error(`Missing ${resourceName}/fxmanifest.lua in ZIP`)
+              readManifest?.(manifest)
               resolve({
                 version: readReleaseVersion(manifest),
                 files: Object.keys(hashes).sort(),
@@ -127,5 +130,26 @@ export function verifyWebFiles(
     !files.some(file => file.startsWith(prefix) && file.endsWith('.css'))
   ) {
     throw new Error(`Missing production index.html, JS or CSS in ${webPath}`)
+  }
+}
+
+/** Compare readable Lua byte-for-byte, including authored wildcard exclusions. */
+export async function verifyReadableLua(
+  source: string,
+  processed: string,
+  resource: string
+): Promise<void> {
+  let manifest = ''
+  const original = await inspectResourceZip(source, resource, text => {
+    manifest = text
+  })
+  const paths = original.files.map(name => name.slice(resource.length + 1))
+  const required = ignoredLua(manifest, paths)
+  if (!required.size) return
+  const result = await inspectResourceZip(processed, resource)
+  for (const file of required) {
+    const key = resource + '/' + file
+    if (original.hashes[key] !== result.hashes[key])
+      throw new Error('CFX changed or omitted readable Lua: ' + file)
   }
 }

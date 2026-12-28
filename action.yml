@@ -9,6 +9,10 @@ branding:
   color: 'gray-dark'
 
 inputs:
+  verifyRuntimeResource:
+    description:
+      'Verify readable Lua in the processed runtime archive before publishing'
+    required: false
   exportProcessed:
     description:
       'Download the exact CFX-processed upload and expose its path and SHA-256

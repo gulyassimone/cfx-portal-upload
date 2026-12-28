@@ -5,7 +5,7 @@ import { createHash } from 'crypto'
 import { pipeline } from 'stream/promises'
 import { createGzip, createGunzip } from 'zlib'
 import tar from 'tar-stream'
-import { selectRuntimeFiles } from './manifest'
+import { selectRuntimeFiles, ignoredLua } from './manifest'
 import { writeResourceZip } from './archive'
 import { inspectResourceZip, InspectedZip, verifyWebFiles } from './inspect'
 import { sourceFile, validateResourceName } from './paths'
@@ -79,7 +79,8 @@ export async function createRuntimePackage(
   webPath = ''
 ): Promise<{ directory: string; zipPath: string; result: InspectedZip }> {
   validateResourceName(resource)
-  const files = selectRuntimeFiles(root, webPath)
+  const readable = new Set<string>()
+  const files = selectRuntimeFiles(root, webPath, readable)
   verifyWebFiles(
     files.map(file => `${resource}/${file}`),
     resource,
@@ -107,6 +108,21 @@ export async function createRuntimePackage(
         throw new Error(`Source changed while packaging: ${file}`)
       expected[`${resource}/${file}`] = before
     }
+    const originals = { ...expected }
+    const manifestPath = path.join(staging, 'fxmanifest.lua')
+    const manifest = fs.readFileSync(manifestPath, 'utf8')
+    const ignored = ignoredLua(manifest, files)
+    for (const file of new Set([...ignored, ...readable])) {
+      const bytes = fs.readFileSync(path.join(staging, file))
+      if (bytes.subarray(0, 4).toString() === 'FXAP' || bytes.includes(0))
+        throw new Error('Expected readable Lua source: ' + file)
+    }
+    const additions = [...readable].filter(file => !ignored.has(file)).sort()
+    if (additions.length) {
+      const entries = additions.map(file => "  '" + file + "',").join('\n')
+      fs.appendFileSync(manifestPath, `\nescrow_ignore {\n${entries}\n}\n`)
+      expected[`${resource}/fxmanifest.lua`] = await hashFile(manifestPath)
+    }
     const zipPath = await writeResourceZip(
       staging,
       path.join(directory, `${resource}-release.zip`),
@@ -131,7 +147,7 @@ export async function createRuntimePackage(
     for (const file of files) {
       if (
         (await hashFile(sourceFile(root, file))) !==
-        expected[`${resource}/${file}`]
+        originals[`${resource}/${file}`]
       )
         throw new Error(`Source changed while packaging: ${file}`)
     }

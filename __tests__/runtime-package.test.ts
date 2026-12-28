@@ -10,7 +10,8 @@ import {
   createRuntimePackage,
   inspectRuntimeTar
 } from '../src/packaging/runtime'
-import { inspectResourceZip } from '../src/packaging/inspect'
+import { writeResourceZip } from '../src/packaging/archive'
+import { verifyReadableLua, inspectResourceZip } from '../src/packaging/inspect'
 
 let directory: string
 let root: string
@@ -285,4 +286,52 @@ test('follows a literal module outside standard folders and rejects missing serv
   expect(() => selectRuntimeFiles(root)).toThrow('server.required')
   write('server/required.lua')
   expect(selectRuntimeFiles(root)).toContain('custom/nested/loader.lua')
+})
+
+test('keeps literal imports readable and verifies Cfx output before publish', async () => {
+  manifest("server_script 'main.lua'\nescrow_ignore {'data/*.lua'}")
+  const original = fs.readFileSync(path.join(root, 'fxmanifest.lua'), 'utf8')
+  write(
+    'main.lua',
+    `require 'server.api'
+    lib.load('server.catalog')
+    LoadResourceFile(cache.resource, 'shared/config.lua')
+    -- require 'server.private'
+    local text = "require 'server.private'"
+    lib.load('@other/data/crafting')`
+  )
+  write('server/api.lua', "require('server.extra')")
+  for (const file of [
+    'server/extra.lua',
+    'server/catalog.lua',
+    'shared/config.lua',
+    'data/items.lua',
+    'server/private.lua'
+  ])
+    write(file, 'return {}')
+  const { zipPath } = await createRuntimePackage(root, 'demo')
+  expect(fs.readFileSync(path.join(root, 'fxmanifest.lua'), 'utf8')).toBe(
+    original
+  )
+  const processed = path.join(directory, 'processed.zip')
+  const process = async (): Promise<void> => {
+    await writeResourceZip(root, processed, 'demo')
+    return verifyReadableLua(zipPath, processed, 'demo')
+  }
+  write('server/private.lua', 'FXAP\x01')
+  await process()
+  for (const file of [
+    'server/api.lua',
+    'server/extra.lua',
+    'server/catalog.lua',
+    'shared/config.lua',
+    'data/items.lua'
+  ]) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8')
+    write(file, 'FXAP\x01')
+    await expect(process()).rejects.toThrow(file)
+    write(file, source)
+  }
+  fs.unlinkSync(path.join(root, 'server/catalog.lua'))
+  await expect(process()).rejects.toThrow('server/catalog.lua')
 })

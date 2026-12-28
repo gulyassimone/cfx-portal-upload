@@ -21,7 +21,10 @@ const FILE_DIRECTIVES = new Set([
 ])
 
 /** Parse declarations without executing Lua or invoking anything from the resource. */
-export function manifestReferences(manifest: string): string[] {
+export function manifestReferences(
+  manifest: string,
+  ignores?: string[]
+): string[] {
   // Lua strings contain bytes. Preserve UTF-8 filenames when parsing escape sequences.
   const ast = lua.parse(Buffer.from(manifest, 'utf8').toString('latin1'), {
     luaVersion: '5.3',
@@ -92,7 +95,10 @@ export function manifestReferences(manifest: string): string[] {
       )
     } else if (statement.type === 'CallStatement') {
       const invocation = call(statement.expression)
-      if (invocation.name === 'data_file') {
+      if (invocation.name === 'escrow_ignore' && ignores) {
+        for (const arg of invocation.args)
+          ignores.push(...[literal(arg)].flat())
+      } else if (invocation.name === 'data_file') {
         const args = invocation.args.map(literal)
         if (
           args.length !== 2 ||
@@ -167,7 +173,11 @@ function forbidden(file: string, webPath: string): boolean {
 }
 
 /** Manifest selection plus common runtime conventions; no directory-wide source copy. */
-export function selectRuntimeFiles(root: string, webPath = ''): string[] {
+export function selectRuntimeFiles(
+  root: string,
+  webPath = '',
+  readable = new Set<string>()
+): string[] {
   if (webPath) validateRelativePath(webPath)
   const manifest = sourceFile(root, 'fxmanifest.lua')
   const references = manifestReferences(fs.readFileSync(manifest, 'utf8'))
@@ -223,28 +233,33 @@ export function selectRuntimeFiles(root: string, webPath = ''): string[] {
   for (const file of selected) {
     if (!file.endsWith('.lua')) continue
     const code = fs.readFileSync(sourceFile(root, file), 'utf8')
-    const loads =
-      /\bLoadResourceFile\s*\(\s*GetCurrentResourceName\s*\(\s*\)\s*,\s*(['"])([^'"\r\n]+\.(?:json|lua))\1\s*\)/g
-    for (const match of code.matchAll(loads)) {
-      const target = match[2]
-      validateRelativePath(target)
-      if (!allowed.has(target))
-        throw new Error(
-          `Missing or excluded runtime dependency in ${file}: ${target}`
-        )
-      selected.add(target)
-    }
-    const imports = /(?:^|[=,( \t])require\s*\(?\s*(['"])([\w./-]+)\1/gm
-    for (const match of code.matchAll(imports)) {
-      const moduleName = match[2]
-      const base = moduleName.replace(/\./g, '/')
+    // Consume comments and string literals before looking for actual calls.
+    const calls =
+      /--\[(=*)\[[\s\S]*?\]\1\]|--[^\r\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?<![\w.:])(?:(LoadResourceFile)\s*\(\s*(?:GetCurrentResourceName\s*\(\s*\)|cache\.resource)\s*,\s*|(?:require|lib\.(?:load|require))\s*\(?\s*)(['"])([\w./-]+)\4(?!\s*\.\.)/g
+    for (const match of code.matchAll(calls)) {
+      const name = match[5]
+      if (!name) continue
+      if (match[3]) {
+        if (!/\.(lua|json)$/.test(name)) continue
+        validateRelativePath(name)
+        if (!allowed.has(name))
+          throw new Error(
+            `Missing or excluded runtime dependency in ${file}: ${name}`
+          )
+        selected.add(name)
+        if (name.endsWith('.lua')) readable.add(name)
+        continue
+      }
+      const base = name.replace(/\./g, '/')
       validateRelativePath(base)
       const target = [base + '.lua', base + '/init.lua'].find(candidate =>
         allowed.has(candidate)
       )
-      if (target) selected.add(target)
-      else if (runtimeDirectory.test(base))
-        throw new Error(`Missing runtime module in ${file}: ${moduleName}`)
+      if (target) {
+        selected.add(target)
+        readable.add(target)
+      } else if (runtimeDirectory.test(base))
+        throw new Error(`Missing runtime module in ${file}: ${name}`)
     }
   }
   // FiveM streams game assets from this directory. Preview images are not streamable;
@@ -260,4 +275,23 @@ export function selectRuntimeFiles(root: string, webPath = ''): string[] {
   }
   for (const file of selected) sourceFile(root, file)
   return [...selected].sort()
+}
+
+export function ignoredLua(manifest: string, files: string[]): Set<string> {
+  const patterns: string[] = []
+  manifestReferences(manifest, patterns)
+  return new Set(
+    files.filter(
+      file =>
+        file.endsWith('.lua') &&
+        patterns.some(pattern =>
+          minimatch(file, pattern.replace(/(^|\/)\*\*(?=[^/])/g, '$1**/*'), {
+            nonegate: true,
+            nocomment: true,
+            noext: true,
+            nobrace: true
+          })
+        )
+    )
+  )
 }
