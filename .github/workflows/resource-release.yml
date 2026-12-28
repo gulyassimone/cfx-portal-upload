@@ -355,6 +355,7 @@ jobs:
             ./cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/${{
             inputs.resource-name }}-release.zip
           deploy: 'false'
+          verifyRuntimeResource: ${{ inputs.package-command == '' && inputs.resource-name || '' }}
           exportProcessed: ${{ inputs.snapshot-deploy }}
       - name: Stage exact processed archive
         if: inputs.snapshot-deploy
