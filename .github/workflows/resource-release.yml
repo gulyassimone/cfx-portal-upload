@@ -217,7 +217,7 @@ jobs:
           const destination = path.join(path.dirname(process.env.MANIFEST_PATH), process.env.WEB_PATH);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${destination}\n`);
           NODE
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         if: inputs.web-artifact-name != ''
         with:
           operation: download
@@ -230,12 +230,13 @@ jobs:
           sed -E -i "s/^(version '[0-9]+[.][0-9]+)'$/\\1.0'/" fxmanifest.lua
       - name: Set release version and verify existing web files
         id: prepare
-        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
+        uses: gulyassimone/cfx-portal-upload/package@latest
         with:
           operation: prepare
           resource-name: ${{ inputs.resource-name }}
           manifest-path: ${{ inputs.manifest-path }}
-          version-mode: ${{ inputs.version-mode }}
+          version-mode: >-
+            ${{ contains(fromJSON('["ox_inventory","ox_target","ox_doorlock"]'), inputs.resource-name) && 'manifest' || inputs.version-mode }}
           web-build-path: ${{ inputs.web-build-path }}
       - name: Run project packager
         if: steps.packaging-inputs.outputs.mode == 'custom'
@@ -245,7 +246,7 @@ jobs:
         run: bash --noprofile --norc -e -o pipefail -c "$PACKAGE_COMMAND"
       - name: Package runtime files or verify custom ZIP
         id: collect
-        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
+        uses: gulyassimone/cfx-portal-upload/package@latest
         with:
           operation:
             ${{ steps.packaging-inputs.outputs.mode == 'runtime' && 'package' ||
@@ -264,7 +265,7 @@ jobs:
           echo
           "name=${RESOURCE_NAME}-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           >> "$GITHUB_OUTPUT"
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         with:
           operation: upload
           name: ${{ steps.artifact-name.outputs.name }}
@@ -290,7 +291,7 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 5
     steps:
-      - uses: gulyassimone/cfx-portal-upload/snapshot@ed8b2c293016809c8a067bdb5049a59059ac0a02
+      - uses: gulyassimone/cfx-portal-upload/snapshot@latest
         with:
           host: ${{ secrets.SERVER_HOST }}
           user: ${{ secrets.SERVER_USER }}
@@ -324,14 +325,14 @@ jobs:
             echo 'Missing required upload secret: FORUM_COOKIE' >&2
             exit 1
           fi
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         with:
           operation: download
           name: ${{ needs.package.outputs.artifact-name }}
           path: cfx-release/${{ github.run_id }}-${{ github.run_attempt }}/
       - name: Verify downloaded ZIP identity and read version
         id: inspect
-        uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
+        uses: gulyassimone/cfx-portal-upload/package@latest
         with:
           operation: inspect
           resource-name: ${{ inputs.resource-name }}
@@ -343,7 +344,7 @@ jobs:
           web-build-path: ${{ inputs.web-build-path }}
       - name: Upload verified ZIP to Cfx
         id: upload
-        uses: gulyassimone/cfx-portal-upload@ed8b2c293016809c8a067bdb5049a59059ac0a02
+        uses: gulyassimone/cfx-portal-upload@latest
         with:
           cookie: ${{ secrets.FORUM_COOKIE }}
           assetName: ${{ inputs.asset-name || inputs.resource-name }}
@@ -364,7 +365,7 @@ jobs:
           test -f "$PROCESSED_ZIP"
           mkdir -p "$RUNNER_TEMP/cfx-processed"
           cp -- "$PROCESSED_ZIP" "$RUNNER_TEMP/cfx-processed/resource.zip"
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         if: inputs.snapshot-deploy
         with:
           operation: upload
@@ -379,12 +380,12 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         with:
           operation: download
           name: cfx-processed-${{ github.run_id }}-${{ github.run_attempt }}
           path: cfx-processed
-      - uses: gulyassimone/cfx-portal-upload/snapshot@ed8b2c293016809c8a067bdb5049a59059ac0a02
+      - uses: gulyassimone/cfx-portal-upload/snapshot@latest
         with:
           host: ${{ secrets.SERVER_HOST }}
           user: ${{ secrets.SERVER_USER }}
@@ -406,12 +407,12 @@ jobs:
     runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
-      - uses: gulyassimone/fivem-resource-ci/artifact@e15daf0bdeabba8c9c9d5d87a8918e96e46fa577
+      - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
         with:
           operation: download
           name: ${{ needs.package.outputs.artifact-name }}
           path: runtime
-      - uses: gulyassimone/cfx-portal-upload/package@40a85bf37f5f95a48f52a705f56e6ac9d00940ba
+      - uses: gulyassimone/cfx-portal-upload/package@latest
         with:
           operation: inspect
           resource-name: ${{ inputs.resource-name }}
@@ -419,7 +420,7 @@ jobs:
           expected-version: ${{ needs.package.outputs.version }}
           expected-sha256: ${{ needs.package.outputs.sha256 }}
           web-build-path: ${{ inputs.web-build-path }}
-      - uses: gulyassimone/cfx-portal-upload/snapshot@ed8b2c293016809c8a067bdb5049a59059ac0a02
+      - uses: gulyassimone/cfx-portal-upload/snapshot@latest
         with:
           host: ${{ secrets.SERVER_HOST }}
           user: ${{ secrets.SERVER_USER }}
