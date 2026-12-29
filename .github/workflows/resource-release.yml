@@ -113,7 +113,9 @@ jobs:
     if:
       github.event_name != 'pull_request' && github.event_name !=
       'pull_request_target'
-    runs-on: ${{ fromJSON(inputs.runners) }}
+    runs-on: >-
+      ${{ fromJSON(join(fromJSON(inputs.runners), ',') == 'self-hosted,Linux,X64,cfx-ci'
+        && format('["cfx-ci-run-{0}"]', github.run_id) || inputs.runners) }}
     timeout-minutes: 15
     outputs:
       artifact-name: ${{ steps.artifact-name.outputs.name }}
@@ -288,7 +290,9 @@ jobs:
       inputs['snapshot-deploy'] && inputs.deploy &&
       (inputs['deploy-enabled'] || inputs['plain-snapshot']) &&
       github.ref_name == inputs['deploy-branch']
-    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    runs-on: >-
+      ${{ fromJSON(join(fromJSON(inputs.snapshot-runners), ',') == 'self-hosted,Linux,X64,cfx-ci'
+        && format('["cfx-ci-run-{0}"]', github.run_id) || inputs.snapshot-runners) }}
     timeout-minutes: 5
     steps:
       - uses: gulyassimone/cfx-portal-upload/snapshot@latest
@@ -310,7 +314,9 @@ jobs:
       (needs.snapshot-preflight.result == 'success' ||
       (!inputs.deploy && needs.snapshot-preflight.result == 'skipped')) && inputs['deploy-enabled']
       && github.ref_name == inputs['deploy-branch']
-    runs-on: ${{ fromJSON(inputs.runners) }}
+    runs-on: >-
+      ${{ fromJSON(join(fromJSON(inputs.runners), ',') == 'self-hosted,Linux,X64,cfx-ci'
+        && format('["cfx-ci-run-{0}"]', github.run_id) || inputs.runners) }}
     timeout-minutes: 30
     outputs:
       processed-sha256: ${{ steps.upload.outputs.processedZipSha256 }}
@@ -378,7 +384,9 @@ jobs:
     name: Publish versioned resource snapshot
     needs: cfx
     if: inputs['snapshot-deploy'] && inputs.deploy
-    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    runs-on: >-
+      ${{ fromJSON(join(fromJSON(inputs.snapshot-runners), ',') == 'self-hosted,Linux,X64,cfx-ci'
+        && format('["cfx-ci-run-{0}"]', github.run_id) || inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
       - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
@@ -405,7 +413,9 @@ jobs:
       inputs['plain-snapshot'] && inputs.deploy && inputs['snapshot-deploy'] &&
       !inputs['deploy-enabled'] && github.ref_type == 'branch' &&
       github.ref_name == inputs['deploy-branch'] && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ${{ fromJSON(inputs.snapshot-runners) }}
+    runs-on: >-
+      ${{ fromJSON(join(fromJSON(inputs.snapshot-runners), ',') == 'self-hosted,Linux,X64,cfx-ci'
+        && format('["cfx-ci-run-{0}"]', github.run_id) || inputs.snapshot-runners) }}
     timeout-minutes: 15
     steps:
       - uses: gulyassimone/fivem-resource-ci/artifact@0140bfc686584648adcb9fd266095ffe2564423c
